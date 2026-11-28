@@ -39,6 +39,8 @@ button{font-family:inherit}
 .topbar{flex-wrap:wrap}
 .topbar .brk{flex-basis:100%;height:0}
 .topbar .where{margin-left:auto}
+.cross{position:absolute;left:50%;width:44px;height:44px;margin:-22px 0 0 -22px;z-index:6;pointer-events:none}
+.cross[hidden]{display:none}
 .tplfrom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 4px;padding:8px 8px 8px 14px;border-radius:16px;background:#fff;border:1px solid var(--line)}
 .tplfrom .m{font-size:14px;color:var(--ink2)}
 .tplfrom.far{border-color:var(--violet)}
@@ -239,6 +241,7 @@ h1{text-wrap:balance}
 <body>
 <div class="phone" id="phone">
   <div id="map" aria-label="Карта Москвы"></div>
+  <div class="cross" id="cross" hidden aria-hidden="true"><svg viewBox="0 0 44 44" width="44" height="44"><circle cx="22" cy="22" r="9" fill="none" stroke="#fff" stroke-width="5"/><circle cx="22" cy="22" r="9" fill="none" stroke="#1A1640" stroke-width="2.5"/><path d="M22 2v10M22 32v10M2 22h10M32 22h10" stroke="#fff" stroke-width="5" stroke-linecap="round"/><path d="M22 2v10M22 32v10M2 22h10M32 22h10" stroke="#1A1640" stroke-width="2.5" stroke-linecap="round"/><circle cx="22" cy="22" r="2" fill="#1A1640"/></svg></div>
   <div class="fallback" id="fallback"><span>Карта не загрузилась — маршруты и прогулки работают<br><a class="fbcheck" href="check.html" target="_blank" rel="noopener">Проверить связь</a></span></div>
   <div class="status" aria-hidden="true"><span id="clock">8:20</span><span>● ● ▮</span></div>
   <div class="attrib" id="attrib">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · маршруты OSRM</div>
@@ -274,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.7.5', APP_DATE = '28.11.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.7.6', APP_DATE = '28.11.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1289,7 +1292,8 @@ function findHtml(){
         : `<div class="m" style="margin:12px 4px">Ничего не нашлось. Попробуй иначе: «Милашенкова 4А» или «Красная площадь»</div>`) : '';
   if(m === 'home') return q ? found || `<div class="m" style="margin:12px 4px">Нажми «Найти»</div>` : `<div class="m" style="margin:12px 4px">Например, «13-я Парковая 40». Адрес хранится на этом телефоне; для поиска он уходит в OpenStreetMap</div>`;
   if(m === 'from') return q ? found || `<div class="m" style="margin:12px 4px">Нажми «Найти»</div>` : fromChoices();
-  if(!q) return state.recents.length ? `<div class="sec">Недавние</div>` + state.recents.map(recentRow).join('') : `<div class="m" style="margin:12px 4px">Адрес или место в Москве — и нажми «Найти». Маршрут посчитаю от того места, где ты сейчас</div>`;
+  const onMap = `<button class="lrow press" onclick="mapPickCross()"><div class="ico" aria-hidden="true">${ic('Пин')}</div><div class="tx"><b>Указать на карте</b><div class="m">или зажми палец на карте на главном экране</div></div></button>`;
+  if(!q) return onMap + (state.recents.length ? `<div class="sec">Недавние</div>` + state.recents.map(recentRow).join('') : `<div class="m" style="margin:12px 4px">Адрес или место в Москве — и нажми «Найти». Маршрут посчитаю от того места, где ты сейчас</div>`);
   const demo = DEMO_CLOCK && /ба[уy]|baum|мгт/.test(q) ? `<div class="sec">Демо-маршрут</div>` + ['baum','baumst','mgtu'].map(placeRow).join('') : '';
   return (found || `<div class="m" style="margin:12px 4px">Нажми «Найти»</div>`) + demo;
 }
@@ -1659,6 +1663,46 @@ function useTemplate(i, retried){ const t = state.templates[i]; if(!t) return;
   if(!state.sel){ toast('Сохранённый способ сейчас недоступен — выбери другой'); go('compare'); return; }
   // в одно касание: сразу маршрут сохранённым способом; «назад» — к остальным способам
   state.history.push('home'); state.view = 'compare'; showRoute(state.sel); go('route'); fitAll(); }
+/* ===== «Куда» — точкой на карте: долгое нажатие на карту или «Указать на карте» (прицел) в поиске =====
+   Точка становится обычным живым местом: маршрут, шаблоны, история. Подпись — адрес (один запрос к Nominatim), нет — «Точка у м. …» */
+let MP_MARK = null, MP_SEQ = 0;
+function mpClear(){ if(MP_MARK){ MP_MARK.remove(); MP_MARK = null; } const c = document.getElementById('cross'); if(c) c.hidden = true; }
+async function rgeo(at){ const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 7000);
+  try{ const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=ru&lat=' + at[1] + '&lon=' + at[0], { signal: ctl.signal });
+    if(!r.ok) return null; const x = await r.json(), ad = (x && x.address) || {};
+    const name = ad.road ? ad.road + (ad.house_number ? ', ' + ad.house_number : '') : (x && x.name) || '';
+    return name ? { name: clean(name), sub: clean([ad.suburb || ad.city_district || '', ad.city || ad.town || ''].filter(Boolean).join(', ')) } : null; }
+  catch(e){ return null; } finally{ clearTimeout(to); } }
+function nearMetroName(at){ let st = null, bd = 1500; for(const x of MET.s){ const d = dist(at, x.at); if(d < bd){ bd = d; st = x; } } return st ? 'Точка у м. ' + st.n : 'Точка на карте'; }
+async function mapPickAt(at){ at = [+at[0].toFixed(6), +at[1].toFixed(6)]; const seq = ++MP_SEQ;
+  state.mapPick = { at, name:null, sub:'' }; mpClear();
+  if(state.view !== 'mappick') go('mappick'); else { render(); fitSheet(); }
+  if(mapOk) MP_MARK = new maplibregl.Marker({ element: pinEl('Сюда?', 'm3'), anchor:'bottom' }).setLngLat(at).addTo(map);
+  const r = await rgeo(at); if(seq !== MP_SEQ || !state.mapPick || state.view !== 'mappick') return;
+  state.mapPick.name = r ? r.name : nearMetroName(at); state.mapPick.sub = r ? r.sub : ''; render(); fitSheet(); }
+function mapPickCross(){ state.mapPick = { cross:true }; mpClear(); go('mappick');
+  const c = document.getElementById('cross'); c.style.top = Math.max(120, (phone.clientHeight - (snapY || 0)) / 2) + 'px'; c.hidden = false;
+  if(mapOk && map.getZoom() < 14) map.easeTo({ zoom:15, duration: reduced ? 0 : 600 }); }
+function mapPickDone(){ if(!mapOk){ toast('Карта не загрузилась — найди место поиском'); return; }
+  const c = document.getElementById('cross').getBoundingClientRect(), m = document.getElementById('map').getBoundingClientRect();
+  const ll = map.unproject([c.left + c.width / 2 - m.left, c.top + c.height / 2 - m.top]); mapPickAt([ll.lng, ll.lat]); }
+function mapPickGo(){ const P = state.mapPick; if(!P || !P.at) return; const k = placeKey(P.at);
+  addLivePlace(k, { name: P.name || nearMetroName(P.at), sub: P.sub || 'точка на карте', at: P.at }); saveLive(); mpClear(); state.mapPick = null; openPlace(k, null); }
+function mapPickCancel(){ mpClear(); state.mapPick = null; MP_SEQ++; back(); }
+V.mappick = () => { const P = state.mapPick || {}, head = `<div class="row"><button class="back-btn" aria-label="Назад" onclick="mapPickCancel()">${ic('Назад')}</button><div class="m">Точка на карте</div></div>`;
+  if(P.cross) return head + `<div class="sub" style="margin-top:6px">Двигай карту, чтобы прицел встал на нужное место</div><div class="btns" style="margin-top:12px"><button class="btn p press" onclick="mapPickDone()">Готово</button></div>`;
+  const o = originPt() || (LIVE.home && LIVE.home.at), far = o && P.at ? kmText(dist(o, P.at)) + (originPt() ? ' от тебя' : ' от дома') : '';
+  return head + `<h1 tabindex="-1" style="margin-top:6px">${P.name ? esc(P.name) : 'Определяю адрес…'}</h1><div class="sub">${esc([P.sub, far].filter(Boolean).join(' · '))}</div>
+    <div class="btns" style="margin-top:12px"><button class="btn p press" onclick="mapPickGo()">Сюда</button><button class="btn w press" style="margin-top:8px" onclick="mapPickCancel()">Отмена</button></div>`; };
+// долгое нажатие на карту (≈0,5 с, палец не двигался) — точка «Куда»; на компьютере — правая кнопка
+function pressWatch(){ const el = map.getCanvasContainer(); let t = null, s0 = null;
+  const can = () => !trip.on && ['home', 'place', 'mappick'].includes(state.view) && !(state.mapPick && state.mapPick.cross);
+  const pickAt = (x, y) => { const r = el.getBoundingClientRect(), ll = map.unproject([x - r.left, y - r.top]); try{ navigator.vibrate && navigator.vibrate(15); }catch(e){} mapPickAt([ll.lng, ll.lat]); };
+  el.addEventListener('pointerdown', e => { clearTimeout(t); t = null; if(!can() || !e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    s0 = [e.clientX, e.clientY]; t = setTimeout(() => { t = null; if(can()) pickAt(s0[0], s0[1]); }, 550); });
+  el.addEventListener('pointermove', e => { if(t && s0 && Math.hypot(e.clientX - s0[0], e.clientY - s0[1]) > 8){ clearTimeout(t); t = null; } });
+  for(const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, () => { clearTimeout(t); t = null; });
+  el.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(t); t = null; if(can()) pickAt(e.clientX, e.clientY); }); }
 /* Живой маршрут не проигрываем «как демо»: не у начала — «Посчитать от тебя?», нет геопозиции — что сделать */
 function tripBlocked(kind, p){ trip.on = false; state.tripBlock = { kind, p }; render(); snap('half'); }
 function tripBlockCard(){ const b = state.tripBlock; if(!b) return '';
@@ -1697,7 +1741,7 @@ function openPlace(k, from){
   { const fs = f => f ? sigOf(f.at) : 'here', e = { to:k, from: isLive(k) && state.from ? { name: state.from.name, at: state.from.at, home: !!state.from.home } : null };
     state.recents = [e].concat(state.recents.filter(r => !(r.to === k && fs(r.from) === fs(e.from)))).slice(0, 6); }
   // «назад» со способов — туда, откуда открыли поиск: ни поиск, ни прошлое место в истории не оставляем
-  if(state.view==='find') state.view = state.history.pop() || 'home';
+  while(['find', 'mappick'].includes(state.view)) state.view = state.history.pop() || 'home';
   while(['place', 'compare'].includes(state.view)) state.view = state.history.pop() || 'home';
   if(isLive(k) && !liveRoute(k)){ go('place'); showPlace(); return; }   // маршрут считается — короткая шторка «Считаю маршрут…», потом сама уйдёт к способам
   go('compare'); state.sel = goKeys()[0] || null; showSel(); }
@@ -1754,9 +1798,10 @@ function go(v){ if(state.view===v) return;
 function snapFor(v){
   if(v==='home') snap(state.templates.length || state.recents.length || TRIPS.length ? 'half' : 'hidden');
   else if(v==='place') fitSheet();
+  else if(v==='mappick') fitSheet();
   else if(v==='route' || v==='done') snap('half');
   else snap('full'); }
-function back(){ const from = state.view; state.tripBlock = null; state.view = state.history.pop() || 'home';
+function back(){ const from = state.view; state.tripBlock = null; if(from === 'mappick'){ mpClear(); state.mapPick = null; MP_SEQ++; } state.view = state.history.pop() || 'home';
   if(from==='compare' && state.view!=='compare' && state.mode==='walk'){ state.mode = 'hurry'; }
   if(state.view==='home'){ state.dest = null; state.sel = null; state.from = null; state.tplOpen = null; }   // на главном места нет: иначе пропадает «Погулять рядом» и метка «Дом» встаёт у места
   render('back'); snapFor(state.view);
@@ -2046,7 +2091,7 @@ async function initMap(){
   map.on('error', () => { if(!mapOk) showFallback(); });   // стиль или подложка не открылись (сервер недоступен из сети человека) — говорим сразу, не ждём
   map.on('load', () => {
     clearTimeout(loadTimer); mapOk = true; document.getElementById('fallback').style.display='none';
-    brand(); ruLabels(); addRouteLayers(); camWatch(); document.getElementById('recIco').innerHTML = ic('Навигатор', 18);
+    brand(); ruLabels(); addRouteLayers(); camWatch(); pressWatch(); document.getElementById('recIco').innerHTML = ic('Навигатор', 18);
     if(trip.on) trip.lastLeg = -1;
     if(state.view==='home' || state.view==='find') showHome(); else if(state.view==='place') showPlace();
     else showRoute(state.sel).then(()=>{ if(!trip.on) fitAll(); });

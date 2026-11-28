@@ -916,6 +916,18 @@ test('живой маршрут не у начала — не демо, а «О�
     return (blocked && /Ты не у начала маршрута/.test(t1) && !/Демо/.test(t1) && real === true && from === null && /Без геопозиции вести не получится/.test(t3) && !trip.on)
       || JSON.stringify({ blocked, real, from, t1: t1.slice(-300), t3: t3.slice(-300) }); }, k); });
 
+test('«Куда» точкой на карте: подпись по адресу, «Сюда» — обычное живое место; «Указать на карте» в поиске', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  return p.evaluate(async () => { const f0 = window.fetch;
+    window.fetch = async url => { url = String(url); if(url.includes('/reverse')) return { ok:true, json: async () => ({ address:{ road:'Покровский бульвар', house_number:'8', city_district:'Басманный район', city:'Москва' } }) }; throw new Error('нет сети'); };
+    go('find'); const find = document.body.innerText; back();
+    await mapPickAt([37.6455, 55.7579]); const card = document.body.innerText, v1 = state.view;
+    mapPickGo(); await new Promise(r => setTimeout(r, 300)); const k = state.dest, pl = PLACES[k];
+    window.fetch = async () => { throw new Error('нет сети'); }; back(); await mapPickAt([37.6455, 55.7579]); const off = state.mapPick && state.mapPick.name; mapPickCancel();
+    window.fetch = f0;
+    return (/Указать на карте/.test(find) && v1 === 'mappick' && /Покровский бульвар, 8/.test(card) && /Сюда/.test(card) && pl && pl.live && pl.name === 'Покровский бульвар, 8'
+      && /^Точка у м\. /.test(off) && state.view === 'home') || JSON.stringify({ v1, k, pl, off, view: state.view, card: card.slice(-200) }); }); });
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   let fail = 0;
