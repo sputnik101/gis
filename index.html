@@ -42,7 +42,7 @@ button{font-family:inherit}
 .tplfrom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 4px;padding:8px 8px 8px 14px;border-radius:16px;background:#fff;border:1px solid var(--line)}
 .tplfrom .m{font-size:14px;color:var(--ink2)}
 .tplfrom.far{border-color:var(--violet)}
-.tplfrom .chip{display:inline-flex;align-items:center;gap:6px}
+.tplfrom .chip,.offer .chip{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .search .ph{color:var(--muted)}
 .wchip{height:40px;border-radius:20px;border:0;background:#fff;box-shadow:var(--s2);padding:0 16px;font:inherit;font-size:14px;color:var(--ink);display:inline-flex;align-items:center;gap:8px;cursor:pointer}
 .attrib.low{top:164px}
@@ -274,7 +274,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.7.4', APP_DATE = '28.11.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.7.5', APP_DATE = '28.11.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -820,11 +820,23 @@ const startName = () => state.from ? (state.from.home ? 'Дом' : 'Отсюда
 /* ----- Геолокация: при старте планирования, в пути; отказ — честно и с выбором ----- */
 const GEO = { pos:null, acc:null, at:0, watch:null, denied:false };
 const geoFix = p => { GEO.pos = [+p.coords.longitude.toFixed(6), +p.coords.latitude.toFixed(6)]; GEO.acc = p.coords.accuracy; GEO.at = Date.now(); };
-function geoOnce(ms = 10000){ return new Promise((res, rej) => { if(!navigator.geolocation) return rej(new Error('нет геолокации'));
-  navigator.geolocation.getCurrentPosition(p => { geoFix(p); res(GEO.pos); }, e => { if(e.code === 1) GEO.denied = true; rej(e); }, { enableHighAccuracy:true, timeout:ms, maximumAge:30000 }); }); }
-function geoWatch(on){ if(!navigator.geolocation) return;
-  if(on && GEO.watch == null) GEO.watch = navigator.geolocation.watchPosition(geoFix, e => { if(e.code === 1) GEO.denied = true; }, { enableHighAccuracy:true, maximumAge:5000 });
-  if(!on && GEO.watch != null){ navigator.geolocation.clearWatch(GEO.watch); GEO.watch = null; } }
+/* Одно разрешение на сеанс: после первого запроса держим одно слежение за точкой, пока приложение открыто,
+   и все кнопки берут точку оттуда. Иначе браузер с разрешением «только в этот раз» переспрашивает на каждое действие. */
+GEO.waiters = []; GEO.used = 0;
+function geoStart(){ if(GEO.watch != null || !navigator.geolocation) return;
+  GEO.watch = navigator.geolocation.watchPosition(p => { geoFix(p); const w = GEO.waiters; GEO.waiters = []; w.forEach(x => x.ok(GEO.pos)); },
+    e => { if(e.code === 1){ GEO.denied = true; geoStop(); } const w = GEO.waiters; GEO.waiters = []; w.forEach(x => x.err(e)); },
+    { enableHighAccuracy:true, maximumAge:5000 }); }
+function geoStop(){ if(GEO.watch != null && navigator.geolocation){ navigator.geolocation.clearWatch(GEO.watch); } GEO.watch = null; }
+function geoOnce(ms = 10000, fresh = 30000){ GEO.used = Date.now();
+  if(GEO.pos && GEO.watch != null && Date.now() - GEO.at < fresh) return Promise.resolve(GEO.pos);   // точка уже есть — браузер не трогаем
+  return new Promise((res, rej) => { if(!navigator.geolocation) return rej(new Error('нет геолокации'));
+    const w = { ok:res, err:rej }; GEO.waiters.push(w); geoStart();
+    setTimeout(() => { const i = GEO.waiters.indexOf(w); if(i >= 0){ GEO.waiters.splice(i, 1); rej(new Error('нет ответа')); } }, ms); }); }
+function geoWatch(on){ if(on) geoStart(); }   // в пути — то же слежение; после поездки не выключаем, чтобы не спрашивать заново
+// приложение свёрнуто — слежение выключаем (батарея); долго без дела и не в пути — тоже
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden' && !trip.on) geoStop(); });
+setInterval(() => { if(!trip.on && GEO.watch != null && Date.now() - GEO.used > 10 * 60000) geoStop(); }, 60000);
 const GEO_FAIL = { denied:'Доступ к геолокации запрещён — разрешить можно в настройках браузера', insecure:'Геолокация работает только по ссылке https', fail:'Не получилось определить, где ты' };
 async function locate(){ if(hereAt()) return true;
   state.locating = true; render();
@@ -1519,7 +1531,7 @@ V.route = () => {
     : `<button class="btn ${arr && v.never ? 'w' : 'p'} press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">${esc(cta)}</button>`;
   return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><div class="m">Маршрут с ориентирами</div></div>
     ${tplFromRow()}${head}${!o.noTarget && state.dest && !isSaved() && !v.closed ? `<div><button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button></div>` : ''}${v.closed ? closedAlt(k) : `<div class="steps">${steps}</div>${pois}`}
-    ${v.closed ? '' : `<div class="gobar">${goBtn}</div>`}`;
+    ${v.closed ? '' : `${tripBlockCard()}<div class="gobar">${goBtn}</div>`}`;
 };
 // Способ сейчас не работает — сразу предложить работающие
 function closedAlt(k){ const alt = (state.mode==='walk' ? walkKeys() : goKeys()).filter(x => x !== k && !verdict(x).closed);
@@ -1647,6 +1659,18 @@ function useTemplate(i, retried){ const t = state.templates[i]; if(!t) return;
   if(!state.sel){ toast('Сохранённый способ сейчас недоступен — выбери другой'); go('compare'); return; }
   // в одно касание: сразу маршрут сохранённым способом; «назад» — к остальным способам
   state.history.push('home'); state.view = 'compare'; showRoute(state.sel); go('route'); fitAll(); }
+/* Живой маршрут не проигрываем «как демо»: не у начала — «Посчитать от тебя?», нет геопозиции — что сделать */
+function tripBlocked(kind, p){ trip.on = false; state.tripBlock = { kind, p }; render(); snap('half'); }
+function tripBlockCard(){ const b = state.tripBlock; if(!b) return '';
+  if(b.kind === 'far') return `<div class="offer"><div class="t">Ты не у начала маршрута</div><div class="m" style="margin:4px 0 12px">Посчитать маршрут от того места, где ты сейчас, и начать?</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="chip on press" onclick="tripFromMe()">${ic('Навигатор', 16)} От меня</button><button class="chip press" onclick="state.tripBlock=null;render()">Отмена</button></div></div>`;
+  return `<div class="offer"><div class="t">Без геопозиции вести не получится</div><div class="m" style="margin:4px 0 12px">${GEO.denied
+      ? 'Доступ к геопозиции для этого сайта запрещён. Разреши его: значок замка слева от адреса → разрешения для сайта → местоположение.'
+      : 'Не получилось определить, где ты. Проверь, что геопозиция включена на устройстве.'}</div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="chip on press" onclick="state.tripBlock=null;GEO.denied=false;startTrip()">Попробовать ещё раз</button><button class="chip press" onclick="state.tripBlock=null;render()">Отмена</button></div></div>`; }
+async function tripFromMe(){ const b = state.tripBlock; state.tripBlock = null; const p = (GEO.pos && Date.now() - GEO.at < 60000) ? GEO.pos : b && b.p;
+  if(!p){ render(); return; } LIVE.here = { at:p, t:Date.now() }; LIVE.ver++;
+  await tplReroute(null); if(!state.from && state.view === 'route' && state.sel) startTrip(); }
 /* Шаблон постоянный: «откуда» в нём фиксировано. «От меня» — посчитать этот раз от того места, где ты сейчас; шаблон не меняется */
 function tplFromRow(){ const T = state.tplOpen; if(!T || !isLive(state.dest)) return '';
   const mine = !state.from, h = hereAt(), far = !mine && h && T.base.at && dist(h, T.base.at) > 1000;
@@ -1732,13 +1756,13 @@ function snapFor(v){
   else if(v==='place') fitSheet();
   else if(v==='route' || v==='done') snap('half');
   else snap('full'); }
-function back(){ const from = state.view; state.view = state.history.pop() || 'home';
+function back(){ const from = state.view; state.tripBlock = null; state.view = state.history.pop() || 'home';
   if(from==='compare' && state.view!=='compare' && state.mode==='walk'){ state.mode = 'hurry'; }
   if(state.view==='home'){ state.dest = null; state.sel = null; state.from = null; state.tplOpen = null; }   // на главном места нет: иначе пропадает «Погулять рядом» и метка «Дом» встаёт у места
   render('back'); snapFor(state.view);
   if(state.view==='home') showHome(); else if(state.view==='place') showPlace();
   else if(state.view==='compare' && from!=='time' && from!=='modules'){ showRoute(state.sel); fitAll(); } }
-function pick(k){ state.sel = k; showRoute(k); go('route'); fitAll(); }
+function pick(k){ state.tripBlock = null; state.sel = k; showRoute(k); go('route'); fitAll(); }
 // Зависимости: модуль и всё, без чего он не работает (requires модуля и — для цели purpose — requires его вариантов)
 function needsOf(id, purpose){ const out = [];
   const add = x => { const m = MODULES.find(y => y.id === x); if(!m || out.includes(x)) return; out.push(x); (m.requires || []).forEach(add);
@@ -2044,7 +2068,7 @@ async function startTrip(demo){
   if(trip.on) return;
   // история до поездки: после «Завершить» вернёмся на маршрут с тем же «назад»
   trip.hist = state.view==='confirm' ? state.history.slice(0, -1) : state.history.slice();
-  trip.on = true;                                       // защита от двойного нажатия
+  trip.on = true; state.tripBlock = null;                                      // защита от двойного нажатия
   lockNav();
   const btn = document.getElementById('goBtn'); if(btn){ btn.disabled = true; btn.textContent = 'Строю маршрут…'; }
   const k = state.sel, view0 = state.view;          // запоминаем выбор до ожидания: пока строится маршрут, человек мог уйти
@@ -2065,10 +2089,10 @@ async function startTrip(demo){
         if(lp && state.sel === k){ LIVE.here = { at:p, t:Date.now() }; const L = LIVE.loops;
           L.list = L.list.filter(x => x.min !== min).concat(lp); L.key = sigOf(p); L.at = Date.now(); LIVE.ver++; SYNC_KEY = null;
           render(); await showRoute(k); o = JSON.parse(JSON.stringify(OPTIONS[k])); trip.o = o; s0 = p; } }
-      if(s0 && dist(p, s0) < 1500){ trip.real = true; geoWatch(true); }
-      else toast('Ты не у начала маршрута — покажу, как будет, в ускоренном виде'); }
-    catch(e){ toast(GEO.denied ? 'Без геолокации — покажу путь по времени' : 'Не нашёл, где ты — покажу путь по времени'); }
-    if(state.sel !== k){ trip.on = false; geoWatch(false); render(); return; } }
+      if(s0 && dist(p, s0) < 300){ trip.real = true; geoWatch(true); }
+      else return tripBlocked('far', p); }   // не у начала — предложить посчитать от тебя, а не проигрывать
+    catch(e){ return tripBlocked('nogeo'); }   // без геопозиции не ведём — честно говорим, что сделать
+    if(state.sel !== k){ trip.on = false; render(); return; } }
   if(!demo && o.startToast) toast(o.startToast);
   document.getElementById('topbar').classList.add('hide'); document.getElementById('topbar').inert = true;
   sheet.inert = true; snap('hidden'); document.getElementById('guide').classList.add('on');

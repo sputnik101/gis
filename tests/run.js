@@ -864,7 +864,7 @@ test('прогулка начинается там, где ты сейчас: о
   const r = await p.evaluate(async () => { walkNearby(); for(let i = 0; i < 100 && (state.locating || LIVE.loopsPending || !LIVE.loops); i++) await new Promise(r => setTimeout(r, 50));
     const k = walkKeys()[1], start0 = OPTIONS[k].legs[0].coords[0]; pick(k);
     window.__geo = [37.6420, 55.7660];   // отошёл ~250 м
-    await startTrip(); await new Promise(r => setTimeout(r, 1200));
+    await new Promise(r => setTimeout(r, 500)); await startTrip(); await new Promise(r => setTimeout(r, 1200));
     const s1 = trip.o.legs[0].coords[0];
     return { real: trip.real, moved: Math.round(dist(start0, [37.6420, 55.7660])), startNow: Math.round(dist(s1, [37.6420, 55.7660])), min: trip.o.name }; });
   return (r.real && r.moved > 200 && r.startNow < 15 && /40/.test(r.min)) || JSON.stringify(r); });
@@ -892,6 +892,29 @@ test('шаблон постоянный, «От меня» — пересчит�
       b: fromNow === null && /От тебя/.test(t2) && sel2 === 'live' && tplFromSaved && tplFromSaved.home,
       c,
       d: spot && /^Точка у м\. /.test(spot.name) && fromLabel(spot).startsWith('От точки у м. '), x:0 }; }, k).then(r => (r.a && r.b && r.c && r.d) || JSON.stringify(r)); });
+
+test('геопозиция: браузер спрашивается один раз на сеанс, а не на каждое действие', async p => {
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { let calls = 0; const g = navigator.geolocation, w0 = g.watchPosition.bind(g), c0 = g.getCurrentPosition.bind(g);
+    Object.defineProperty(navigator, 'geolocation', { configurable:true, value:{ watchPosition(a, b, c){ calls++; return w0(a, b, c); }, getCurrentPosition(a, b, c){ calls++; return c0(a, b, c); }, clearWatch(){} } });
+    geoStop(); LIVE.here = null; GEO.pos = null;
+    await whereAmI(); LIVE.here = null; await locate(); LIVE.here = null; await locate();
+    setFrom(null); for(let i = 0; i < 60 && !liveRoute(k); i++) await new Promise(r => setTimeout(r, 50));
+    return calls === 1 || 'вызовов ' + calls; }, k); });
+
+test('живой маршрут не у начала — не демо, а «От меня»: пересчёт и ведение по GPS; без геопозиции — честное сообщение', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
+    setFrom(homeFrom()); await wait(() => liveRoute(k)); state.sel = 'live'; go('route');
+    window.__geo = [37.7799, 55.7877]; await new Promise(r => setTimeout(r, 500));   // ушёл к Измайловской, ~3 км от дома
+    await startTrip(); const t1 = document.body.innerText, blocked = !trip.on && state.tripBlock && state.tripBlock.kind === 'far';
+    await tripFromMe(); await wait(() => trip.on); await new Promise(r => setTimeout(r, 300));
+    const real = trip.real, from = state.from; stopTrip();
+    geoStop(); GEO.pos = null; Object.defineProperty(navigator, 'geolocation', { configurable:true, value:{ watchPosition(ok, err){ setTimeout(() => err({ code:1 }), 10); return 1; }, getCurrentPosition(ok, err){ err({ code:1 }); }, clearWatch(){} } });
+    state.tripBlock = null; await startTrip(); const t3 = document.body.innerText;
+    return (blocked && /Ты не у начала маршрута/.test(t1) && !/Демо/.test(t1) && real === true && from === null && /Без геопозиции вести не получится/.test(t3) && !trip.on)
+      || JSON.stringify({ blocked, real, from, t1: t1.slice(-300), t3: t3.slice(-300) }); }, k); });
 
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
