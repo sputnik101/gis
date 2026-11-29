@@ -787,7 +787,7 @@ test('«Погулять рядом» — от того места, где ты 
     const keys = walkKeys(), mins = keys.map(k => Math.round(OPTIONS[k].legs[0].len / 70));
     return { keys, mins, detail: OPTIONS[keys[2]] && OPTIONS[keys[2]].detail, pois: (OPTIONS[keys[2]] || {}).pois, txt: document.body.innerText.slice(0, 300), from: originName() }; });
   const okMins = r.mins.length === 3 && r.mins.every((m, i) => Math.abs(m - [20, 40, 60][i]) <= [20, 40, 60][i] * 0.3);
-  return (r.keys.join() === 'stroll20,stroll40,stroll60' && okMins && /Измайловский парк/.test(r.detail + JSON.stringify(r.pois)) && r.from === 'Где я сейчас' && !/Дождь/.test(r.txt)) || JSON.stringify(r); });
+  return (r.keys.join() === 'stroll20,stroll40,stroll60' && okMins && (/^через /.test(r.detail) && r.pois && r.pois.length > 0) && r.from === 'Где я сейчас' && !/Дождь/.test(r.txt)) || JSON.stringify(r); });
 
 test('Прогулка без Overpass: парки из встроенного списка, у большого парка цель — край, а не центр', async p => {
   await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
@@ -953,6 +953,32 @@ test('обычный режим: через 4 мин на маршруте он 
     go('save'); const save = document.body.innerText;
     return (keys.includes('live') && o && Math.round(dist(o, [37.6384, 55.7652])) < 5 && /Время примерное\./.test(cmp) && !/прототип/.test(cmp) && /Точка у м\. Чистые пруды →/.test(save))
       || JSON.stringify({ keys, o, cmp: cmp.slice(-150), save: save.slice(0, 300) }); }); });
+
+test('прогулки: случайные направления реже туда, где уже гулял; «Сохранить прогулку» → любимая сверху, только рядом', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  await stubGeo(p, 37.6384, 55.7652);
+  await p.evaluate(() => { window.fetch = async () => { throw new Error('нет сети'); }; });
+  return p.evaluate(async () => { const o = [37.6384, 55.7652];
+    // 1) история: 4 прогулки на север — новые направления туда реже
+    WALKS = [0,1,2,3].map(i => ({ at: Date.now(), start: o, coords: [o, destPt(o, 800, 0), destPt(o, 900, 10), o], m: 2000, min: 20, via:'' })); saveWalks();
+    const av = walkedDirs(o); let north = 0; const N = 200;
+    for(let i = 0; i < N; i++){ const d = chooseDir(o, 40, greenLocal(o, 2500), av); if(angGap(d.th, 0) < 50) north++; }
+    let spread = 999; for(let r = 0; r < 30; r++){ const dirs = chooseDirs(o, [], av).map(x => x.th);
+      spread = Math.min(spread, angGap(dirs[0], dirs[1]), angGap(dirs[1], dirs[2]), angGap(dirs[0], dirs[2])); }
+    // 2) прогулка по GPS → «Сохранить прогулку»
+    walkNearby(); for(let i = 0; i < 100 && (state.locating || LIVE.loopsPending || !LIVE.loops); i++) await new Promise(r => setTimeout(r, 50));
+    pick('stroll20'); await startTrip(); await new Promise(r => setTimeout(r, 600)); const real = trip.real; finish(); await new Promise(r => setTimeout(r, 200));
+    const done = document.body.innerText; saveFavWalk(); const saved = FAVW[0] && FAVW[0].name;
+    state.walkRename = true; render(); document.getElementById('wname').value = 'Мой круг'; renameFavWalk(); const renamed = FAVW[0].name;
+    // 3) рядом — любимая первой; далеко — нет
+    restart(); LIVE.loops = null; walkNearby(); for(let i = 0; i < 100 && (state.locating || LIVE.loopsPending || !LIVE.loops); i++) await new Promise(r => setTimeout(r, 50));
+    const near = walkKeys()[0], nearName = OPTIONS[near] && OPTIONS[near].name;
+    restart(); LIVE.here = { at:[37.70, 55.80], t: Date.now() }; window.__geo = [37.70, 55.80]; LIVE.loops = null; state.herePin = null; walkNearby();
+    for(let i = 0; i < 100 && (state.locating || LIVE.loopsPending || !LIVE.loops); i++) await new Promise(r => setTimeout(r, 50));
+    const farKeys = walkKeys();
+    return (north / N < 0.3 && spread > 60 && real && /Сохранить прогулку/.test(done) && /^Кольцо (через|по улицам)/.test(saved) && /20 мин$/.test(saved) && renamed === 'Мой круг'
+      && /^fav_/.test(near) && nearName === 'Мой круг' && !farKeys.some(k => /^fav_/.test(k)))
+      || JSON.stringify({ north: north / N, spread: Math.round(spread), real, saved, renamed, near, nearName, farKeys, done: done.slice(-200) }); }); });
 
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });

@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.7.8', APP_DATE = '30.11.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8', APP_DATE = '30.11.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1048,10 +1048,27 @@ async function greenNear(o, R){
     catch(e){} finally{ clearTimeout(to); } }
   return local; }
 // кольцо: от точки к зелени (если есть подходящая), дальше вбок и обратно; длина подгоняется под минуты за один пересчёт
-async function makeLoop(o, min, green){
+/* Прогулки для души: каждый раз новое кольцо — случайное направление и зелень, реже туда, где уже гулял (история прогулок), и в разные стороны у трёх колец */
+const angGap = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+function walkedDirs(o){   // куда уже ходил от этого места: направление на «центр» прошлых прогулок рядом
+  return WALKS.concat(FAVW).filter(w => dist(w.start, o) < 1500 && w.coords.length > 2).map(w => { const c = w.coords; let x = 0, y = 0; for(const p of c){ x += p[0]; y += p[1]; } return bearingDeg(o, [x / c.length, y / c.length]); }); }
+function chooseDir(o, min, green, avoid, sib = []){   // avoid — где уже гулял; sib — направления соседних колец (их разводим сильнее)
+  const D = min * STROLL_MPM, R = D / 6.8, pen = th => avoid.reduce((s, a) => s + (angGap(th, a) < 50 ? 0.7 : angGap(th, a) < 90 ? 0.25 : 0), 0) + sib.reduce((s, a) => s + (angGap(th, a) < 70 ? 1.5 : 0), 0);
+  const cand = green.filter(g => { const d = dist(o, g.at); return d > R * 0.3 && d < D * 0.42; }).map(g => ({ g, th: bearingDeg(o, g.at) }));   // до парка — не дальше ~40% кольца
+  if(cand.length){ const best = cand.map(c => Object.assign(c, { s: Math.random() - pen(c.th) - Math.abs(dist(o, c.g.at) - R) / (D * 2) })).sort((a, b) => b.s - a.s)[0]; return { near: best.g, th: best.th }; }
+  let bt = 0, bs = -1e9; for(let i = 0; i < 24; i++){ const th = Math.random() * 360, sc = Math.random() * 0.3 - pen(th); if(sc > bs){ bs = sc; bt = th; } }
+  return { near: null, th: bt }; }
+const LOOP_TTL = 10 * 60000;
+function chooseDirs(o, green, avoid){   // три кольца: из 20 случайных троек — где кольца дальше друг от друга и реже туда, где уже гулял
+  let best = null, bs = -1e9;
+  for(let r = 0; r < 20; r++){ const d = []; for(const m of [20, 40, 60]) d.push(chooseDir(o, m, green, avoid, d.map(x => x.th)));
+    const gap = Math.min(angGap(d[0].th, d[1].th), angGap(d[1].th, d[2].th), angGap(d[0].th, d[2].th));
+    const hist = d.reduce((s, x) => s + avoid.reduce((t, a) => t + (angGap(x.th, a) < 50 ? 1 : 0), 0), 0), sc = Math.min(gap, 90) / 90 - hist * 0.5 + Math.random() * 0.1;
+    if(sc > bs){ bs = sc; best = d; } }
+  return best; }
+async function makeLoop(o, min, green, dir){
   const D = min * STROLL_MPM; let R = D / 6.8;
-  const near = green.filter(g => { const d = dist(o, g.at); return d > R * 0.3 && d < D * 0.42; }).sort((a, b) => Math.abs(dist(o, a.at) - R) - Math.abs(dist(o, b.at) - R))[0];   // до парка — не дальше ~40% кольца: туда, по парку и обратно
-  const th = near ? bearingDeg(o, near.at) : 30;
+  const { near, th } = dir || chooseDir(o, min, green, []);
   let best = null;
   for(let i = 0; i < 2; i++){
     const A = near && i === 0 ? near.at : destPt(o, R, th - 35), B = destPt(o, R, th + 35);
@@ -1061,23 +1078,30 @@ async function makeLoop(o, min, green){
     catch(e){ best = { min, m: D, coords:[o, destPt(o, R, th - 35), destPt(o, R, th + 35), o], turns:[], exact:false }; break; } }
   if(!best) return null;
   const seen = new Set(); best.pois = green.filter(g => !seen.has(g.n) && best.coords.some(c => dist(c, g.c || g.at) < Math.max(350, g.r || 0)) && seen.add(g.n)).slice(0, 4).map(g => ({ e:'Лист', n: g.n, d: g.water ? 'у воды' : 'зелень', at: g.at, extra:'по пути' }));
-  best.via = best.pois[0] ? best.pois[0].n : '';
+  best.via = best.pois[0] ? best.pois[0].n : ''; best.th = th;
   return best; }
 async function planLoops(){
   if(!state.from && !hereAt()){ const ok = await locate(); if(!liveWalk()) return;
     if(!ok && LIVE.home){ state.from = homeFrom(); toast(GEO_FAIL[state.geoFail] + ' — гуляем от дома'); } }
   if(!state.from && !state.herePin) state.herePin = hereAt();
   const o = originPt(); if(!o){ render(); return; }
-  const key = sigOf(o); if(LIVE.loops && LIVE.loops.key === key && Date.now() - LIVE.loops.at < ROUTE_TTL){ state.sel = state.sel || walkKeys()[0] || null; render(); showSel(); return; }
+  const key = sigOf(o); if(LIVE.loops && LIVE.loops.key === key && Date.now() - LIVE.loops.at < LOOP_TTL){   /* через 10 минут — новые кольца */ state.sel = state.sel || walkKeys()[0] || null; render(); showSel(); return; }
   LIVE.loopsPending = key; render();
-  const green = await greenNear(o, 2500);
-  const list = (await Promise.all([20, 40, 60].map(m => makeLoop(o, m, green).catch(() => null)))).filter(Boolean);
+  const green = await greenNear(o, 2500), avoid = walkedDirs(o), dirs = [];
+  dirs.push(...chooseDirs(o, green, avoid));   // три кольца — в разные стороны
+  const list = (await Promise.all([20, 40, 60].map((m, i) => makeLoop(o, m, green, dirs[i]).catch(() => null)))).filter(Boolean);
   LIVE.loops = { key, at: Date.now(), list }; LIVE.loopsPending = null; LIVE.ver++; SYNC_KEY = null;
   if(!liveWalk()) return;
   state.sel = walkKeys()[0] || null; render(); showSel(); }
 function loopOptions(){ const L = LIVE.loops, o = originPt(); if(!L || !o || L.key !== sigOf(o)) return {}; const out = {};
+  // любимые — только те, что начинаются рядом (до 1 км); не у начала — сначала доведём до него
+  FAVW.filter(f => dist(f.start, o) < 1000).slice(0, 5).forEach((f, i) => { const t = f.m / STROLL_MPM, d = dist(f.start, o);
+    out['fav_' + f.id] = { name: f.name, ico:'Звезда', bg:'#FFF4D6', fg:'#8A5A00', price: kmText(f.m), tail:[0, 0, 0], noTarget:true, purpose:'walk', order: -100 + i, fav: f.id, via: f.via, loopMin: f.min,
+      verb:'Выходи', cta:'Начать прогулку', stopLabel:'Закончить прогулку', endToast:'Прогулка закончена',
+      detail: 'любимая · ' + (d < 60 ? 'начинается здесь' : 'до начала ' + kmText(d)), pois: f.pois || [],
+      legs:[{ type:'walk', coords: f.coords, turns: f.turns || [], len: f.m, lo: +(t * 0.9).toFixed(1), hi: +(t * 1.15).toFixed(1), label:'Кольцо ' + kmText(f.m) + ' и обратно', lm:'Можно сократить в любой момент', tip:'Почти на месте' }] }; });
   for(const x of L.list){ const t = x.m / STROLL_MPM;
-    out['stroll' + x.min] = { name:'Прогулка ~' + x.min + ' мин', ico:'Лист', bg:'#E3F5EA', fg:'#1A6B40', price: kmText(x.m), tail:[0, 0, 0], noTarget:true, purpose:'walk', order: x.min,
+    out['stroll' + x.min] = { name:'Прогулка ~' + x.min + ' мин', ico:'Лист', bg:'#E3F5EA', fg:'#1A6B40', price: kmText(x.m), tail:[0, 0, 0], noTarget:true, purpose:'walk', order: x.min, via: x.via, loopMin: x.min,
       verb:'Выходи', cta:'Начать прогулку', stopLabel:'Закончить прогулку', endToast:'Прогулка закончена',
       detail: (x.via ? 'через ' + x.via : 'кольцо по улицам') + ' и обратно' + (x.exact ? '' : ' · примерно'), pois: x.pois,
       legs:[{ type:'walk', coords: x.coords, turns: x.turns, len: x.m, lo: +(t * 0.9).toFixed(1), hi: +(t * 1.15).toFixed(1),
@@ -1599,7 +1623,7 @@ V.done = () => {
    ${trip.logged && !o.noTarget ? `<div class="m" style="margin-top:6px">Прогноз — ${Math.round(trip.logged.plan)} мин, вышло ${Math.round(trip.logged.fact)} мин · записал в «Мои поездки»</div>` : ''}
    ${offer ? `<div class="offer"><div class="t">Ездишь сюда регулярно?</div><div class="m" style="margin:4px 0 12px">Сохрани маршрут — в следующий раз он будет в одно касание</div>
      <div class="row"><button class="chip on press" onclick="go('save')">Сохранить</button><button class="chip press" onclick="state.declined[state.dest]=1;render()">Не сейчас</button></div></div>` : ''}
-   ${offer ? '' : afterTripCards()}
+   ${o.noTarget ? walkDoneCard() : ''}${offer ? '' : afterTripCards()}
    <div hidden><div class="t">Как прошло?</div><div class="m" style="margin:4px 0 12px">Ответ уточнит прогноз для этого маршрута</div>
    <div class="row" style="flex-wrap:wrap">${chips.map(c=>`<button class="chip press" onclick="this.classList.add('sel');thanks()">${c}</button>`).join('')}</div></div>
    <button class="btn w press" onclick="restart()">Готово</button>`;
@@ -2154,6 +2178,12 @@ async function startTrip(demo){
         if(lp && state.sel === k){ LIVE.here = { at:p, t:Date.now() }; state.herePin = p; const L = LIVE.loops;
           L.list = L.list.filter(x => x.min !== min).concat(lp); L.key = sigOf(p); L.at = Date.now(); LIVE.ver++; SYNC_KEY = null;
           render(); await showRoute(k); o = JSON.parse(JSON.stringify(OPTIONS[k])); trip.o = o; s0 = p; } }
+      // любимая прогулка, а ты не у её начала (она рядом, до 1,5 км) — сначала дойти до начала кольца, дальше по кольцу
+      trip.extraMin = 0;
+      if(o.fav && s0 && dist(p, s0) > 30 && dist(p, s0) < 1500){ if(btn) btn.textContent = 'Строю путь до начала…';
+        const w = await walkPath(p, s0), l0 = o.legs[0]; l0.coords = w.coords.concat(l0.coords.slice(1)); l0.len = (l0.len || 0) + w.m; l0.label = 'До начала и по кольцу';
+        routeLegs[0] = Object.assign({ l:l0 }, prepLeg(l0.coords, l0)); trip.extraMin = w.m / STROLL_MPM; s0 = l0.coords[0];
+        if(mapOk) map.getSource('r-walk').setData({ type:'FeatureCollection', features:[{ type:'Feature', geometry:{ type:'LineString', coordinates:l0.coords }, properties:{} }] }); }
       if(s0 && dist(p, s0) < 300){ trip.real = true; geoWatch(true); }
       else return tripBlocked('far', p); }   // не у начала — предложить посчитать от тебя, а не проигрывать
     catch(e){ return tripBlocked('nogeo'); }   // без геопозиции не ведём — честно говорим, что сделать
@@ -2165,7 +2195,7 @@ async function startTrip(demo){
   document.getElementById('recenter').hidden = true;
   Object.assign(trip, { offAt:0, off:false, rerouting:false, maxF:0, legAt:[0], logged:null, free:false, touching:false, hold:false, easing:false, touchAt:0, cam:null, t:0, buzzed:false, lastLeg:-1, smoothBrg: mapOk ? map.getBearing() : 0, lastSet:0, lastHtml:'', li:0, legT0:0, t0:Date.now(), late:null });
   document.getElementById('speedBtn').hidden = trip.real;
-  trip.legs = o.legs.map((l,i)=>legMin(k,i));
+  trip.legs = o.legs.map((l,i)=>legMin(k,i)); if(trip.extraMin) trip.legs[0] += Math.round(trip.extraMin);   /* путь до начала любимой прогулки */
   { let t0 = tripStart(k); trip.hints = o.legs.map((l,i) => { const h = collect('stepHints', legView(k, l, 'guide'), t0); t0 += trip.legs[i]; return h; }); }   // подсказки модулей на каждый шаг
   trip.total = trip.legs.reduce((s,m)=>s+m,0); trip.plan0 = trip.legs.slice();   /* исходный прогноз — для журнала, даже если в пути перестроим */ trip.startAt = trip.real ? Math.floor(realNowMin()) : tripStart(k); trip.endAt = trip.startAt + trip.total;
   document.getElementById('geta').textContent = fmt(trip.endAt);
@@ -2309,7 +2339,7 @@ function stopTrip(){
   const tb = document.getElementById('topbar'); tb.classList.remove('hide'); tb.inert = false; sheet.inert = false;
   if(mapOk) map.getSource('r-me').setData({type:'FeatureCollection',features:[]});
 }
-function finish(){ const wasReal = trip.real; if(wasReal && trip.o && !trip.o.noTarget) logTrip(); stopTrip(); document.getElementById('clock').textContent = fmt(wasReal ? Math.floor(realNowMin()) : trip.endAt);
+function finish(){ const wasReal = trip.real; trip.walked = null; if(wasReal && trip.o && !trip.o.noTarget) logTrip(); if(wasReal && trip.o && trip.o.noTarget) logWalk(); stopTrip(); document.getElementById('clock').textContent = fmt(wasReal ? Math.floor(realNowMin()) : trip.endAt);
   if(state.dest) state.visits[state.dest] = (state.visits[state.dest]||0) + 1;
   state.history=[]; state.view='done'; render('in'); snap('half'); if(mapOk) map.easeTo({pitch:30, zoom:16, bearing:0, duration:reduced?0:1300}); }
 // Подпись кнопки остановки: пешком — «Закончить путь», прогулка — «Закончить прогулку» (задаёт способ, stopLabel)
@@ -2366,6 +2396,27 @@ V.trips = () => `<div class="row"><button class="back-btn" aria-label="Наза�
   <div class="note" style="margin-top:12px">Записываются поездки с ведением по GPS, пройденные до конца. Хранится только на этом телефоне.</div>
   <button class="btn w press" style="margin-top:8px" onclick="clearTrips(this)">Очистить журнал</button>`;
 
+/* ================= ПРОГУЛКИ: история (для новых направлений) и любимые ================= */
+const WALKS_KEY = 'gis.walks', FAVW_KEY = 'gis.favwalks'; let WALKS = [], FAVW = [];
+const okPt = a => Array.isArray(a) && a.length === 2 && a.every(Number.isFinite);
+const okStroll = w => w && typeof w === 'object' && okPt(w.start) && Array.isArray(w.coords) && w.coords.length >= 2 && w.coords.every(okPt) && Number.isFinite(w.m) && Number.isFinite(w.min);
+const simp = c => { const k = Math.ceil(c.length / 120); return k <= 1 ? c : c.filter((_, i) => i % k === 0 || i === c.length - 1); };
+function loadWalks(){ try{ const a = JSON.parse(localStorage.getItem(WALKS_KEY) || '[]'); WALKS = Array.isArray(a) ? a.filter(okStroll).slice(-100) : []; }catch(e){ WALKS = []; }
+  try{ const a = JSON.parse(localStorage.getItem(FAVW_KEY) || '[]'); FAVW = Array.isArray(a) ? a.filter(w => okStroll(w) && typeof w.id === 'string' && typeof w.name === 'string').slice(0, 20) : []; }catch(e){ FAVW = []; } }
+function saveWalks(){ try{ localStorage.setItem(WALKS_KEY, JSON.stringify(WALKS.slice(-100))); localStorage.setItem(FAVW_KEY, JSON.stringify(FAVW.slice(0, 20))); }catch(e){} }
+function logWalk(){ const o = trip.o, l = o && o.legs[0]; if(!l || !l.coords || l.coords.length < 2) return null;
+  const c = simp(l.coords.map(p => [+p[0].toFixed(5), +p[1].toFixed(5)])), e = { at: Date.now(), start: c[0], coords: c, m: Math.round(l.len || 0), min: o.loopMin || Math.round((l.len || 0) / STROLL_MPM), via: o.via || '', turns: l.turns || [], pois: o.pois || [], fav: o.fav || null };
+  WALKS.push(e); WALKS = WALKS.slice(-100); saveWalks(); trip.walked = e; state.walkSaved = o.fav || null; return e; }
+function saveFavWalk(){ const w = trip.walked; if(!w || state.walkSaved) return;
+  const f = Object.assign({}, w, { id: Date.now().toString(36), name: (w.via ? 'Кольцо через ' + w.via : 'Кольцо по улицам') + ', ' + w.min + ' мин' }); delete f.fav;
+  FAVW.unshift(f); FAVW = FAVW.slice(0, 20); saveWalks(); state.walkSaved = f.id; state.walkRename = false; render(); toast('Прогулка сохранена'); }
+function renameFavWalk(){ const f = FAVW.find(x => x.id === state.walkSaved), v = (document.getElementById('wname') || {}).value; if(!f) return;
+  const name = String(v || '').replace(/[<>"\\]/g, '').trim().slice(0, 40); if(name) f.name = name; saveWalks(); state.walkRename = false; render(); }
+function walkDoneCard(){ const w = trip.walked; if(!w) return ''; const f = state.walkSaved && FAVW.find(x => x.id === state.walkSaved);
+  if(!f) return `<div class="offer"><div class="t">Понравилась прогулка?</div><div class="m" style="margin:4px 0 12px">Сохрани — будет сверху в «Погулять рядом», когда ты рядом</div><button class="chip on press" onclick="saveFavWalk()">${ic('Звезда', 16)} Сохранить прогулку</button></div>`;
+  if(state.walkRename) return `<div class="offer"><div class="t">Название прогулки</div><div class="row" style="gap:8px;margin-top:8px"><input id="wname" class="q" value="${esc(f.name)}" maxlength="40" aria-label="Название прогулки" onkeydown="if(event.key==='Enter') renameFavWalk()"><button class="chip on press" onclick="renameFavWalk()">Готово</button></div></div>`;
+  return `<div class="offer"><div class="t" style="display:flex;align-items:center;gap:6px">${ic('Звезда', 16)}<span>${esc(f.name)}</span></div><div class="m" style="margin:4px 0 12px">В любимых — будет сверху в «Погулять рядом», когда ты рядом</div><button class="chip press" onclick="state.walkRename=true;render();setTimeout(()=>{const i=document.getElementById('wname');if(i){i.focus();i.select();}},50)">Переименовать</button></div>`; }
+
 /* ================= СТАРТ ================= */
 // Сохранённое между сеансами (только на этом телефоне): шаблоны, недавние, визиты, отказы, включённость модулей.
 // Всё проверяется при чтении: чужое или битое отбрасывается.
@@ -2379,7 +2430,7 @@ function loadApp(){ let d; try{ d = JSON.parse(localStorage.getItem(APP_KEY) || 
   if(Array.isArray(d.recents)) state.recents = d.recents.map(r => typeof r === 'string' ? { to:r, from:null } : r && typeof r.to === 'string' ? { to:r.to, from: okFrom(r.from) } : null).filter(r => r && PLACES[r.to]).slice(0, 6);
   for(const f of ['visits', 'declined']) if(d[f] && typeof d[f] === 'object') for(const [k, v] of Object.entries(d[f])) if(PLACES[k] && Number.isFinite(v)) state[f][k] = v;
   if(d.modules && typeof d.modules === 'object') for(const [k, v] of Object.entries(d.modules)) if(k in state.modules && typeof v === 'boolean') state.modules[k] = v; }
-loadLive(); loadApp(); loadTrips();
+loadLive(); loadApp(); loadTrips(); loadWalks();
 for(const id in state.modules) if(!MODULES.some(m => m.id === id)) delete state.modules[id];   // следы удалённых модулей
 APP_READY = true; warmTemplates();
 body.addEventListener('scroll', () => body.classList.toggle('scrolled', body.scrollTop > 2), { passive:true });
