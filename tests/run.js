@@ -928,6 +928,21 @@ test('«Куда» точкой на карте: подпись по адрес�
     return (/Указать на карте/.test(find) && v1 === 'mappick' && /Покровский бульвар, 8/.test(card) && /Сюда/.test(card) && pl && pl.live && pl.name === 'Покровский бульвар, 8'
       && /^Точка у м\. /.test(off) && state.view === 'home') || JSON.stringify({ v1, k, pl, off, view: state.view, card: card.slice(-200) }); }); });
 
+test('сошёл с маршрута пешком — точка не едет по линии сама, через 15 с маршрут перестраивается от тебя', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  const r = await p.evaluate(async k => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
+    setFrom(homeFrom()); await wait(() => liveRoute(k)); state.sel = 'livewalk'; go('route'); await showRoute('livewalk');
+    const c = routeLegs[0].c, mid = c[Math.floor(c.length / 4)] || c[0];
+    window.__geo = c[0]; await new Promise(r => setTimeout(r, 500)); await startTrip(); await new Promise(r => setTimeout(r, 800));
+    const real = trip.real; window.__geo = mid; await new Promise(r => setTimeout(r, 1500)); const t1 = trip.t;
+    const off = [mid[0] + 0.0016, mid[1] + 0.0004]; window.__geo = off;   // ~110 м в сторону
+    await new Promise(r => setTimeout(r, 11500)); const t2 = trip.t, offFlag = trip.off, me = trip.me ? trip.me.getLngLat && [trip.me.getLngLat().lng, trip.me.getLngLat().lat] : null;
+    await new Promise(r => setTimeout(r, 5500)); const start = trip.o.legs[0].coords[0], txt = document.body.innerText;
+    const res = { real, moved: +(t2 - t1).toFixed(2), offFlag, rerouted: Math.round(dist(start, off)), on: trip.on, toast: /Перестроил от тебя/.test(txt) };
+    stopTrip(); return res; }, k);
+  return (r.real && r.moved < 0.3 && r.offFlag && r.rerouted < 15 && r.on && r.toast) || JSON.stringify(r); });
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   let fail = 0;
