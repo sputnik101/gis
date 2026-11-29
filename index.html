@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.7.7', APP_DATE = '28.11.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.7.8', APP_DATE = '30.11.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -814,7 +814,8 @@ const liveCtx = () => isLive(state.dest) || liveWalk();
 /* ----- Откуда: state.from = null — «где я сейчас» (по умолчанию в начале планирования); {name, at, home?} — выбранная точка ----- */
 const HERE_FRESH = 3 * 60 * 1000;   // точка «где я сейчас» свежая 3 минуты
 const hereAt = () => LIVE.here && Date.now() - LIVE.here.t < HERE_FRESH ? LIVE.here.at : null;
-const originPt = () => state.from ? state.from.at : hereAt();
+// маршрут считают от точки, где ты был в начале планирования: она закреплена, пока не вернёшься на главный (иначе через 3 мин маршрут «пропадал»)
+const originPt = () => state.from ? state.from.at : (state.herePin || hereAt());
 const originName = () => state.from ? (state.from.home ? 'Дом' : state.from.name) : 'Где я сейчас';
 const homeFrom = () => LIVE.home ? { name: LIVE.home.name, at: LIVE.home.at, home:true } : null;
 const startPt = () => (liveWalk() || state.mode !== 'walk' && (!state.dest || isLive(state.dest))) && (originPt() || (LIVE.home && LIVE.home.at)) || HOME;
@@ -848,13 +849,14 @@ async function locate(){ if(hereAt()) return true;
   finally{ state.locating = false; } }
 // Построить маршрут до текущего места от выбранного «откуда». «Где я сейчас» неизвестно — сначала найти; не вышло — от дома (если задан) или выбор
 async function planLive(){ const k = state.dest; if(!isLive(k)) return;
-  if(!state.from && !hereAt()){ const ok = await locate(); if(state.dest !== k) return;
+  if(!state.from && !state.herePin && !hereAt()){ const ok = await locate(); if(state.dest !== k) return;
     if(!ok && LIVE.home){ state.from = homeFrom(); toast(GEO_FAIL[state.geoFail] + ' — считаю от дома'); } }
+  if(!state.from && !state.herePin) state.herePin = hereAt();
   const o = originPt(); if(!o){ render(); return; }
   if(!liveRoute(k)){ render(); try{ await buildLiveRoute(k, o); }catch(e){} }
   if(state.dest !== k) return;
   if(state.view === 'place') placeReady(); else { state.sel = goKeys()[0] || null; render(); showSel(); } }
-function setFrom(f){ state.from = f; state.fromOpen = false; SYNC_KEY = null; state.sel = null; render(); if(liveWalk()) planLoops(); else planLive(); }
+function setFrom(f){ state.from = f; if(!f) state.herePin = null; state.fromOpen = false; SYNC_KEY = null; state.sel = null; render(); if(liveWalk()) planLoops(); else planLive(); }
 
 /* ----- Поиск мест (Nominatim) ----- */
 async function geocode(q){
@@ -1064,6 +1066,7 @@ async function makeLoop(o, min, green){
 async function planLoops(){
   if(!state.from && !hereAt()){ const ok = await locate(); if(!liveWalk()) return;
     if(!ok && LIVE.home){ state.from = homeFrom(); toast(GEO_FAIL[state.geoFail] + ' — гуляем от дома'); } }
+  if(!state.from && !state.herePin) state.herePin = hereAt();
   const o = originPt(); if(!o){ render(); return; }
   const key = sigOf(o); if(LIVE.loops && LIVE.loops.key === key && Date.now() - LIVE.loops.at < ROUTE_TTL){ state.sel = state.sel || walkKeys()[0] || null; render(); showSel(); return; }
   LIVE.loopsPending = key; render();
@@ -1239,7 +1242,8 @@ function tplTime(t){   // «выйди до 8:23» для шаблона; не �
   Object.assign(state, keep); SYNC_KEY = null; syncCtx();   // вернуть контекст текущего выбора
   return out;
 }
-const fromLabel = f => !f ? 'От тебя' : f.home ? 'Из дома' : f.near ? 'От точки у ' + f.near : 'От ' + f.name;
+const fromLabel = f => !f ? 'От тебя' : f.home ? 'Из дома' : f.near ? 'От точки у ' + f.near : 'От: ' + f.name;   // «От: улица Милашенкова, 4А» — без кривого падежа
+const fromName = f => !f ? 'От тебя' : f.home ? 'Дом' : f.name;   // для «A → B»
 // строка списка с корзиной: строка — действие, корзина — удалить только её
 const delBtn = (fn, label) => `<button class="del press" aria-label="${esc(label)}" onclick="${fn}">${ic('Корзина', 18)}</button>`;
 function recentRow(r, i){ const p = PLACES[r.to]; if(!p) return '';
@@ -1247,7 +1251,7 @@ function recentRow(r, i){ const p = PLACES[r.to]; if(!p) return '';
 V.home = () => {
   if(!state.templates.length && !state.recents.length) return `<h1 class="sr" tabindex="-1">Куда едем?</h1>${tripsRow()}`;
   const T = state.templates.map((t,i) => `<div class="lrw"><button class="lrow press${t.reverse ? ' muted' : ''}" onclick="useTemplate(${i})"><div class="ico" aria-hidden="true">${ic(t.name==='Работа'?'Работа':t.reverse?'Дом':'Звезда')}</div>
-      <div class="tx"><b>${esc(t.name)}</b><div class="m">${t.reverse ? PLACES[t.dest].name + ' → сюда · строится позже' : (isLive(t.dest) ? esc(fromLabel(tplFrom(t))) : 'Отсюда') + ' → ' + PLACES[t.dest].name}${t.arrive!=null ? ' · к ' + fmtD(t.arrive) : ''}${t.days && t.days.length ? ' · ' + daysText(t.days) : ''}</div></div>
+      <div class="tx"><b>${esc(t.name)}</b><div class="m">${t.reverse ? PLACES[t.dest].name + ' → сюда · строится позже' : (isLive(t.dest) ? esc(fromName(tplFrom(t))) : 'Отсюда') + ' → ' + PLACES[t.dest].name}${t.arrive!=null ? ' · к ' + fmtD(t.arrive) : ''}${t.days && t.days.length ? ' · ' + daysText(t.days) : ''}</div></div>
       <div class="r">${t.reverse ? '' : tplTime(t)}</div></button>${delBtn('delTemplate(' + i + ')', 'Удалить маршрут «' + t.name + '»')}</div>`).join('');
   const R = state.recents.map(recentRow).join('');
   return `<h1 class="sr" tabindex="-1">Куда едем?</h1>${homeCards()}
@@ -1386,7 +1390,7 @@ V.compare = () => {
   ${late}
   ${keys.length ? keys.map(k=>card(k, k===best && !allLate)).join('') : liveCtx() ? '' : `<div class="offer"><div class="t">Нет включённых способов</div><div class="m" style="margin:4px 0 12px">${walkMode ? 'Для прогулок нужен способ передвижения' : 'Включи хотя бы один способ передвижения'}</div>${offerModes(walkMode ? 'walk' : 'go')}</div>`}
   ${w}
-  <div class="note">Время, цены и ориентиры в прототипе примерные. «Самое позднее» — так в 19 поездках из 20.</div>`;
+  <div class="note">${DEMO_CLOCK ? 'Время, цены и ориентиры в прототипе примерные.' : 'Время примерное.'} «Самое позднее» — так в 19 поездках из 20.</div>`;
 };
 // Пустое состояние: предложить включить выключенные способы, которые дают такие варианты
 function offerModes(purpose){
@@ -1611,7 +1615,7 @@ V.save = () => {
     <div class="row"><button class="chip on press" onclick="saveReverse(true)">Добавить</button><button class="chip press" onclick="saveReverse(false)">Не нужно</button></div></div>`;
   const arr = arriveMode(), nm = state.saveName || null;   // название выбирает человек
   return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><h1 tabindex="-1" style="margin:0">Сохранить маршрут</h1></div>
-   <div class="sub" style="margin-top:8px">Отсюда → ${PLACES[state.dest].name}</div>
+   <div class="sub" style="margin-top:8px">${esc(isLive(state.dest) ? fromName(state.from || hereSpot()) : 'Отсюда')} → ${PLACES[state.dest].name}</div>
    <div class="sec">Как назвать</div>
    <div class="chips" style="flex-wrap:wrap">${['Работа','Учёба','Спорт'].map(n=>`<button class="chip press ${nm===n?'sel':''}" aria-pressed="${nm===n}" onclick="state.saveName='${n}';render()">${n}</button>`).join('')}
      <button class="chip press ${nm && !['Работа','Учёба','Спорт'].includes(nm)?'sel':''}" aria-pressed="${!!nm && !['Работа','Учёба','Спорт'].includes(nm)}" onclick="askName()">${nm && !['Работа','Учёба','Спорт'].includes(nm) ? esc(nm) : 'Своё…'}</button></div>
@@ -1630,7 +1634,7 @@ function askName(){ const v = prompt('Название маршрута', state.
 const saveDays = () => state.saveDays || (['Работа','Учёба'].includes(state.saveName) ? [0,1,2,3,4] : []);
 function toggleDay(i){ const d = saveDays().slice(); state.saveDays = d.includes(i) ? d.filter(x => x !== i) : d.concat(i).sort((a,b) => a-b); render(); }
 // «Где я сейчас» в шаблон не сохраняем: шаблон постоянный. Дома — «Дом»; иначе — точка, где стоишь, с подписью по ближайшему метро
-function hereSpot(){ const h = hereAt(); if(!h) return LIVE.home ? homeFrom() : null;
+function hereSpot(){ const h = state.herePin || hereAt(); if(!h) return LIVE.home ? homeFrom() : null;   /* точка, от которой посчитан маршрут */
   if(LIVE.home && dist(h, LIVE.home.at) < 150) return homeFrom();
   let st = null, bd = 1500; for(const x of MET.s){ const d = dist(h, x.at); if(d < bd){ bd = d; st = x; } }
   const near = st ? 'м. ' + st.n : 'сохранённой точки';
@@ -1643,7 +1647,7 @@ function saveTemplate(){
 }
 function saveReverse(yes){
   const last = state.templates[state.templates.length - 1];
-  if(yes && isLive(state.dest)){ const o = (last && last.from && last.from.at) || hereAt() || (LIVE.home && LIVE.home.at);   // живой — настоящий обратный маршрут
+  if(yes && isLive(state.dest)){ const o = (last && last.from && last.from.at) || state.herePin || hereAt() || (LIVE.home && LIVE.home.at);   // живой — настоящий обратный маршрут
     if(o){ const nk = placeKey(o); if(!PLACES[nk]) addLivePlace(nk, { name: last && last.from ? last.from.name : 'Где я был', sub:'', at:o }); saveLive();
       state.templates.push({ name:'Обратно', dest:nk, from:{ name: LIVE.places[state.dest].name, at: PLACES[state.dest].at }, arrive:null, mode:'live', days: (last && last.days || []).slice() }); }
     else yes = false; }
@@ -1739,7 +1743,7 @@ function tplFromRow(){ const T = state.tplOpen; if(!T || !isLive(state.dest)) re
     + (mine ? `<button class="chip press" onclick="tplBaseFrom()">${esc(fromLabel(T.base))}</button>`
             : `<button class="chip ${far ? 'on ' : ''}press" onclick="tplFromMe()" ${state.tplBusy || state.locating ? 'disabled' : ''}>${ic('Навигатор', 16)} ${state.tplBusy || state.locating ? 'Считаю…' : 'От меня'}</button>`)
     + (far ? `<div class="m" style="flex-basis:100%;margin-top:4px">Ты не там — посчитать от тебя?</div>` : '') + `</div>`; }
-async function tplReroute(from){ const k = state.dest, mode = state.sel, o = from ? from.at : hereAt(); if(!o || state.tplBusy) return;
+async function tplReroute(from){ const k = state.dest, mode = state.sel, o = from ? from.at : hereAt(); if(!o || state.tplBusy) return; if(!from) state.herePin = o;
   // сначала считаем от нового места, потом переключаем: экран маршрута не остаётся без маршрута
   if(!liveRoute(k, o)){ state.tplBusy = true; render(); try{ await buildLiveRoute(k, o); }catch(e){} state.tplBusy = false; }
   if(state.dest !== k || state.view !== 'route'){ render(); return; }
@@ -1750,7 +1754,7 @@ async function tplFromMe(){ if(!(await locate())){ toast(GEO_FAIL[state.geoFail]
 function tplBaseFrom(){ if(state.tplOpen) tplReroute(state.tplOpen.base); }
 function retryLive(){ if(!isLive(state.dest)) return; planLive(); }
 function openPlace(k, from){
-  state.from = from === undefined ? null : from;   // начало планирования — от того места, где ты сейчас (если не выбрано иное)
+  state.from = from === undefined ? null : from; state.herePin = state.from ? null : hereAt();   // начало планирования — от того места, где ты сейчас (если не выбрано иное)
   if(isLive(k) && !liveRoute(k)){ state.dest = k; planLive(); }
   if(!PLACES[k].ok){ toast('В прототипе маршруты есть только до м. Бауманская'); return; }
   state.dest = k; state.mode = 'hurry'; syncCtx(); state.sel = goKeys()[0] || null; state.timeMode = 'depart'; state.depart = NOW; state.q = '';
@@ -1819,7 +1823,7 @@ function snapFor(v){
   else snap('full'); }
 function back(){ const from = state.view; state.tripBlock = null; if(from === 'mappick'){ mpClear(); state.mapPick = null; MP_SEQ++; } state.view = state.history.pop() || 'home';
   if(from==='compare' && state.view!=='compare' && state.mode==='walk'){ state.mode = 'hurry'; }
-  if(state.view==='home'){ state.dest = null; state.sel = null; state.from = null; state.tplOpen = null; }   // на главном места нет: иначе пропадает «Погулять рядом» и метка «Дом» встаёт у места
+  if(state.view==='home'){ state.dest = null; state.sel = null; state.from = null; state.tplOpen = null; state.herePin = null; }   // на главном места нет: иначе пропадает «Погулять рядом» и метка «Дом» встаёт у места
   render('back'); snapFor(state.view);
   if(state.view==='home') showHome(); else if(state.view==='place') showPlace();
   else if(state.view==='compare' && from!=='time' && from!=='modules'){ showRoute(state.sel); fitAll(); } }
@@ -1898,7 +1902,7 @@ function addHomeBtn(){
 function goHome(){ Object.assign(state, { from:null, findFor:null, fromOpen:false, dest:null, sel:null, saveName:null, saveDays:null, justSaved:null, modOff:null, modMore:false }); restart(); say('Главный экран'); }
 // Закрыть место: на главный (с «Погулять рядом» и шаблонами); место остаётся в недавних
 function closePlace(){ state.dest = null; state.sel = null; state.from = null; state.fromOpen = false; restart(); say('Место закрыто'); }
-function restart(){ document.getElementById('clock').textContent = fmt(NOW); state.view='home'; state.history=[]; state.mode='hurry'; state.timeMode='depart'; state.depart=NOW; render('back'); snapFor('home'); showHome(); }
+function restart(){ state.herePin = null; document.getElementById('clock').textContent = fmt(NOW); state.view='home'; state.history=[]; state.mode='hurry'; state.timeMode='depart'; state.depart=NOW; render('back'); snapFor('home'); showHome(); }
 function say(t){ document.getElementById('live').textContent = t; }
 
 /* ================= ШТОРКА ================= */
@@ -1997,7 +2001,7 @@ function showRoute(k){
     const fc = t => ({type:'FeatureCollection', features: routeLegs.filter(x=>x.l.type===t).map(x=>({type:'Feature',geometry:{type:'LineString',coordinates:x.c},properties: HEX.test(x.l.colour || '') ? { c: x.l.colour } : {}}))});
     map.getSource('r-walk').setData(fc('walk')); map.getSource('r-metro').setData(fc('metro')); map.getSource('r-car').setData(fc('car'));
     clearMarkers();
-    addMarker(pinEl(startName(),'dark'), startPt());
+    { const s0 = !DEMO_CLOCK && liveCtx() && routeLegs[0] && routeLegs[0].c[0]; addMarker(pinEl(startName(),'dark'), s0 || startPt()); }   // живое — начало самого маршрута, не демо-точка
     const pl = PLACES[state.dest]; if(!o.noTarget && pl) addMarker(pinEl(pl.pin || pl.name,'m3'), pl.at);
     routeLegs.filter(x=>x.l.model==='transfer').forEach(x=>addMarker(pinEl('Пересадка · ' + x.l.station,'poi-pin'), x.l.at));
     routeLegs.filter(x=>x.l.stops).forEach(x=>x.l.stops.slice(1,-1).forEach(q=>{ const d=document.createElement('div'); d.className='st-dot'; addMarker(d, q.at, 'center'); }));
@@ -2036,7 +2040,7 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function fitAll(){
   if(!mapOk || !OPTIONS[state.sel]) return; const o = OPTIONS[state.sel];
   const pl = PLACES[state.dest];
-  const pts = [startPt()].concat(o.noTarget || !pl ? [] : [pl.at], ...o.legs.map(l=>l.coords || (l.geom && BAKED.routes[l.geom]) || (l.stops && l.stops.map(q=>q.at)) || (l.at ? [l.at] : [l.from,l.to].concat(l.via||[]).filter(Boolean))));
+  const pts = [(!DEMO_CLOCK && liveCtx() && routeLegs[0] && routeLegs[0].c[0]) || startPt()].concat(o.noTarget || !pl ? [] : [pl.at], ...o.legs.map(l=>l.coords || (l.geom && BAKED.routes[l.geom]) || (l.stops && l.stops.map(q=>q.at)) || (l.at ? [l.at] : [l.from,l.to].concat(l.via||[]).filter(Boolean))));
   const b = pts.reduce((b,p)=>b.extend(p), new maplibregl.LngLatBounds(pts[0],pts[0]));
   map.fitBounds(b, {padding:{top:120,left:40,right:40,bottom:(snapY||phone.clientHeight*0.56)+20}, pitch:0, bearing:0, duration:reduced?0:1200, essential:false, maxZoom:15.5});
 }
@@ -2147,7 +2151,7 @@ async function startTrip(demo){
       if(liveWalk() && o.noTarget && /^stroll\d+$/.test(k) && (!s0 || dist(p, s0) > 30)){
         if(btn) btn.textContent = 'Строю кольцо от тебя…';
         const min = +k.slice(6), lp = await makeLoop(p, min, await greenNear(p, 2500)).catch(() => null);
-        if(lp && state.sel === k){ LIVE.here = { at:p, t:Date.now() }; const L = LIVE.loops;
+        if(lp && state.sel === k){ LIVE.here = { at:p, t:Date.now() }; state.herePin = p; const L = LIVE.loops;
           L.list = L.list.filter(x => x.min !== min).concat(lp); L.key = sigOf(p); L.at = Date.now(); LIVE.ver++; SYNC_KEY = null;
           render(); await showRoute(k); o = JSON.parse(JSON.stringify(OPTIONS[k])); trip.o = o; s0 = p; } }
       if(s0 && dist(p, s0) < 300){ trip.real = true; geoWatch(true); }

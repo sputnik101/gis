@@ -906,7 +906,7 @@ test('живой маршрут не у начала — не демо, а «О�
   await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
   const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
   return p.evaluate(async k => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
-    setFrom(homeFrom()); await wait(() => liveRoute(k)); state.sel = 'live'; go('route');
+    setFrom(homeFrom()); await wait(() => liveRoute(k)); state.sel = 'livewalk'; go('route');   /* пешком — работает и ночью, когда метро закрыто */
     window.__geo = [37.7799, 55.7877]; await new Promise(r => setTimeout(r, 500));   // ушёл к Измайловской, ~3 км от дома
     await startTrip(); const t1 = document.body.innerText, blocked = !trip.on && state.tripBlock && state.tripBlock.kind === 'far';
     await tripFromMe(); await wait(() => trip.on); await new Promise(r => setTimeout(r, 300));
@@ -942,6 +942,17 @@ test('сошёл с маршрута пешком — точка не едет �
     const res = { real, moved: +(t2 - t1).toFixed(2), offFlag, rerouted: Math.round(dist(start, off)), on: trip.on, toast: /Перестроил от тебя/.test(txt) };
     stopTrip(); return res; }, k);
   return (r.real && r.moved < 0.3 && r.offFlag && r.rerouted < 15 && r.on && r.toast) || JSON.stringify(r); });
+
+test('обычный режим: через 4 мин на маршруте он не пропадает; подпись без «прототипа»; шаблон — от закреплённой точки', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  await stubNet(p); await stubGeo(p, 37.6384, 55.7652);
+  return p.evaluate(async () => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
+    go('find'); state.q = 'Милашенкова 4А'; await doFind(); pickFound(0); const k = state.dest; await wait(() => liveRoute(k) && goKeys().length);
+    const cmp = document.body.innerText; pick(goKeys()[0]);
+    LIVE.here.t -= 4 * 60000; SYNC_KEY = null; render(); const keys = goKeys(), o = originPt();
+    go('save'); const save = document.body.innerText;
+    return (keys.includes('live') && o && Math.round(dist(o, [37.6384, 55.7652])) < 5 && /Время примерное\./.test(cmp) && !/прототип/.test(cmp) && /Точка у м\. Чистые пруды →/.test(save))
+      || JSON.stringify({ keys, o, cmp: cmp.slice(-150), save: save.slice(0, 300) }); }); });
 
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
