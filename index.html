@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8', APP_DATE = '30.11.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.1', APP_DATE = '30.11.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1562,7 +1562,7 @@ V.route = () => {
                     : `<button class="btn w press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">Всё равно выйти сейчас</button>`)
     : `<button class="btn ${arr && v.never ? 'w' : 'p'} press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">${esc(cta)}</button>`;
   return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><div class="m">Маршрут с ориентирами</div></div>
-    ${tplFromRow()}${head}${!o.noTarget && state.dest && !isSaved() && !v.closed ? `<div><button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button></div>` : ''}${v.closed ? closedAlt(k) : `<div class="steps">${steps}</div>${pois}`}
+    ${tplFromRow()}${head}${favWalkRow()}${!o.noTarget && state.dest && !isSaved() && !v.closed ? `<div><button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button></div>` : ''}${v.closed ? closedAlt(k) : `<div class="steps">${steps}</div>${pois}`}
     ${v.closed ? '' : `${tripBlockCard()}<div class="gobar">${goBtn}</div>`}`;
 };
 // Способ сейчас не работает — сразу предложить работающие
@@ -2412,6 +2412,11 @@ function saveFavWalk(){ const w = trip.walked; if(!w || state.walkSaved) return;
   FAVW.unshift(f); FAVW = FAVW.slice(0, 20); saveWalks(); state.walkSaved = f.id; state.walkRename = false; render(); toast('Прогулка сохранена'); }
 function renameFavWalk(){ const f = FAVW.find(x => x.id === state.walkSaved), v = (document.getElementById('wname') || {}).value; if(!f) return;
   const name = String(v || '').replace(/[<>"\\]/g, '').trim().slice(0, 40); if(name) f.name = name; saveWalks(); state.walkRename = false; render(); }
+// любимая прогулка: убрать из любимых — в два нажатия
+function favWalkRow(){ const o = OPTIONS[state.sel]; if(!o || !o.fav) return '';
+  return `<div style="margin:8px 0 4px"><button class="mlink" onclick="unfavWalk(this, '${o.fav}')">Убрать из любимых</button></div>`; }
+function unfavWalk(b, id){ if(!b.dataset.armed){ b.dataset.armed = '1'; b.textContent = 'Точно убрать? Нажми ещё раз'; setTimeout(() => { if(b.isConnected){ b.dataset.armed = ''; b.textContent = 'Убрать из любимых'; } }, 3000); return; }
+  FAVW = FAVW.filter(f => f.id !== id); saveWalks(); LIVE.ver++; SYNC_KEY = null; state.sel = null; toast('Убрал из любимых'); back(); }
 function walkDoneCard(){ const w = trip.walked; if(!w) return ''; const f = state.walkSaved && FAVW.find(x => x.id === state.walkSaved);
   if(!f) return `<div class="offer"><div class="t">Понравилась прогулка?</div><div class="m" style="margin:4px 0 12px">Сохрани — будет сверху в «Погулять рядом», когда ты рядом</div><button class="chip on press" onclick="saveFavWalk()">${ic('Звезда', 16)} Сохранить прогулку</button></div>`;
   if(state.walkRename) return `<div class="offer"><div class="t">Название прогулки</div><div class="row" style="gap:8px;margin-top:8px"><input id="wname" class="q" value="${esc(f.name)}" maxlength="40" aria-label="Название прогулки" onkeydown="if(event.key==='Enter') renameFavWalk()"><button class="chip on press" onclick="renameFavWalk()">Готово</button></div></div>`;

@@ -980,6 +980,17 @@ test('прогулки: случайные направления реже ту�
       && /^fav_/.test(near) && nearName === 'Мой круг' && !farKeys.some(k => /^fav_/.test(k)))
       || JSON.stringify({ north: north / N, spread: Math.round(spread), real, saved, renamed, near, nearName, farKeys, done: done.slice(-200) }); }); });
 
+test('любимую прогулку можно убрать из любимых — в два нажатия', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  await stubGeo(p, 37.6384, 55.7652); await p.evaluate(() => { window.fetch = async () => { throw new Error('нет сети'); }; });
+  return p.evaluate(async () => { const o = [37.6384, 55.7652];
+    FAVW = [{ id:'a1', name:'Мой круг', start:o, coords:[o, destPt(o, 600, 200), o], m:2000, min:20, via:'', turns:[], pois:[] }]; saveWalks();
+    walkNearby(); for(let i = 0; i < 100 && (state.locating || LIVE.loopsPending || !LIVE.loops); i++) await new Promise(r => setTimeout(r, 50));
+    pick('fav_a1'); await new Promise(r => setTimeout(r, 600)); const b = [...document.querySelectorAll('button')].find(x => x.textContent === 'Убрать из любимых');
+    b.click(); const once = FAVW.length, txt = b.textContent; b.click();
+    const after = FAVW.length, saved = JSON.parse(localStorage.getItem('gis.favwalks')).length, keys = walkKeys();
+    return (once === 1 && /Точно/.test(txt) && after === 0 && saved === 0 && !keys.some(k => /^fav_/.test(k)) && state.view !== 'route') || JSON.stringify({ once, txt, after, saved, keys, view: state.view }); }); });
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   let fail = 0;
