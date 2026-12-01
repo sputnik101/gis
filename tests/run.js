@@ -928,7 +928,7 @@ test('«Куда» точкой на карте: подпись по адрес�
     return (/Указать на карте/.test(find) && v1 === 'mappick' && /Покровский бульвар, 8/.test(card) && /Сюда/.test(card) && pl && pl.live && pl.name === 'Покровский бульвар, 8'
       && /^Точка у м\. /.test(off) && state.view === 'home') || JSON.stringify({ v1, k, pl, off, view: state.view, card: card.slice(-200) }); }); });
 
-test('сошёл с маршрута пешком — точка не едет по линии сама, через 15 с маршрут перестраивается от тебя', async p => {
+test('сошёл с маршрута пешком — точка не едет по линии сама, через 10 с маршрут перестраивается от тебя', async p => {
   await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
   const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
   const r = await p.evaluate(async k => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
@@ -937,8 +937,8 @@ test('сошёл с маршрута пешком — точка не едет �
     window.__geo = c[0]; await new Promise(r => setTimeout(r, 500)); await startTrip(); await new Promise(r => setTimeout(r, 800));
     const real = trip.real; window.__geo = mid; await new Promise(r => setTimeout(r, 1500)); const t1 = trip.t;
     const off = [mid[0] + 0.0016, mid[1] + 0.0004]; window.__geo = off;   // ~110 м в сторону
-    await new Promise(r => setTimeout(r, 11500)); const t2 = trip.t, offFlag = trip.off, me = trip.me ? trip.me.getLngLat && [trip.me.getLngLat().lng, trip.me.getLngLat().lat] : null;
-    await new Promise(r => setTimeout(r, 5500)); const start = trip.o.legs[0].coords[0], txt = document.body.innerText;
+    await new Promise(r => setTimeout(r, 7500)); const t2 = trip.t, offFlag = trip.off, me = trip.me ? trip.me.getLngLat && [trip.me.getLngLat().lng, trip.me.getLngLat().lat] : null;
+    await new Promise(r => setTimeout(r, 4500)); const start = trip.o.legs[0].coords[0], txt = document.body.innerText;
     const res = { real, moved: +(t2 - t1).toFixed(2), offFlag, rerouted: Math.round(dist(start, off)), on: trip.on, toast: /Перестроил от тебя/.test(txt) };
     stopTrip(); return res; }, k);
   return (r.real && r.moved < 0.3 && r.offFlag && r.rerouted < 15 && r.on && r.toast) || JSON.stringify(r); });
@@ -990,6 +990,20 @@ test('любимую прогулку можно убрать из любимы�
     b.click(); const once = FAVW.length, txt = b.textContent; b.click();
     const after = FAVW.length, saved = JSON.parse(localStorage.getItem('gis.favwalks')).length, keys = walkKeys();
     return (once === 1 && /Точно/.test(txt) && after === 0 && saved === 0 && !keys.some(k => /^fav_/.test(k)) && state.view !== 'route') || JSON.stringify({ once, txt, after, saved, keys, view: state.view }); }); });
+
+test('сход с маршрута: параллельная улица в 40 м при «прыгающем» GPS — перестройка ≈10 с; идёт по маршруту с тем же GPS — без перестройки', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
+    setFrom(homeFrom()); await wait(() => liveRoute(k)); state.sel = 'livewalk'; go('route'); await showRoute('livewalk');
+    const run = async off => { const c = routeLegs[0].c, a = c[0], b = c[c.length - 1], brg = bearingDeg(a, b), L = dist(a, b);
+      window.__geo = a; await new Promise(r => setTimeout(r, 400)); await startTrip(); await new Promise(r => setTimeout(r, 400));
+      let rer = null; const t0 = Date.now();
+      for(let s = 0; s < 22; s++){ const along = destPt(a, Math.min(L * 0.5, 30 + s * 20), brg); window.__geo = destPt(along, off + (Math.random() * 2 - 1) * 15, brg + 90);
+        await new Promise(r => setTimeout(r, 700)); if(rer == null && dist(trip.o.legs[0].coords[0], a) > 5) rer = (Date.now() - t0) / 1000; }
+      const real = trip.real; stopTrip(); await showRoute('livewalk'); return { real, rer }; };
+    const onRoute = await run(0), side = await run(40);
+    return (onRoute.real && onRoute.rer == null && side.real && side.rer != null && side.rer < 15) || JSON.stringify({ onRoute, side }); }, k); });
 
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
