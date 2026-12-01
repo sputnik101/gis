@@ -1005,6 +1005,15 @@ test('сход с маршрута: параллельная улица в 40 м
     const onRoute = await run(0), side = await run(40);
     return (onRoute.real && onRoute.rer == null && side.real && side.rer != null && side.rer < 15) || JSON.stringify({ onRoute, side }); }, k); });
 
+test('«Сообщить о проблеме»: в выжимке версия, экран, куда, способ; точка — примерная (~100 м); кнопка в «Модулях»', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  await stubNet(p); await stubGeo(p, 37.6384, 55.7652);
+  return p.evaluate(async () => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
+    go('find'); state.q = 'Милашенкова 4А'; await doFind(); pickFound(0); const k = state.dest; await wait(() => liveRoute(k) && goKeys().length); pick(goKeys()[0]);
+    const txt = reportText(); go('modules'); const mods = document.body.innerText;
+    return (txt.includes('Своя ГИС ' + APP_VERSION) && /Экран: route/.test(txt) && /Куда: улица Милашенкова/.test(txt) && /Способ: /.test(txt) && /примерно 37\.638, 55\.765/.test(txt) && !/37\.6384/.test(txt) && /Что случилось:/.test(txt) && /Сообщить о проблеме/.test(mods))
+      || txt; }); });
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   let fail = 0;

@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.2', APP_DATE = '01.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.3', APP_DATE = '01.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1608,7 +1608,8 @@ V.modules = () => `<div class="row"><button class="back-btn" aria-label="Наз�
    <div class="m" style="margin:0 0 8px">День</div>
    <div class="chips" style="flex-wrap:wrap">${DAYS.map((d, i) => `<button class="chip press ${TODAY===i?'sel':''}" aria-pressed="${TODAY===i}" onclick="setDemoNow(NOW, ${i})">${d}</button>`).join('')}</div>
    <button class="btn w press" style="margin-top:8px" onclick="resetDemo()">Демо: начать с первого запуска</button>` : ''}
-   <div class="note" style="margin-top:16px">Версия ${APP_VERSION} · ${APP_DATE}<br>Схема метро: ${METRO_VER}</div>`;
+   <div style="margin-top:16px"><button class="mlink" onclick="reportProblem()">Сообщить о проблеме</button></div>
+   <div class="note" style="margin-top:8px">Версия ${APP_VERSION} · ${APP_DATE}<br>Схема метро: ${METRO_VER}</div>`;
 V.done = () => {
   const o = trip.o || OPTIONS[state.sel], at = trip.endAt;
   const diff = state.arrive - at, hurry = arriveMode() && !o.noTarget;
@@ -1626,7 +1627,8 @@ V.done = () => {
    ${o.noTarget ? walkDoneCard() : ''}${offer ? '' : afterTripCards()}
    <div hidden><div class="t">Как прошло?</div><div class="m" style="margin:4px 0 12px">Ответ уточнит прогноз для этого маршрута</div>
    <div class="row" style="flex-wrap:wrap">${chips.map(c=>`<button class="chip press" onclick="this.classList.add('sel');thanks()">${c}</button>`).join('')}</div></div>
-   <button class="btn w press" onclick="restart()">Готово</button>`;
+   <button class="btn w press" onclick="restart()">Готово</button>
+   <div style="margin-top:10px;text-align:center"><button class="mlink" onclick="reportProblem()">Сообщить о проблеме</button></div>`;
 };
 
 /* ----- Сохранение маршрута ----- */
@@ -2123,8 +2125,9 @@ function showFallback(){ document.getElementById('fallback').style.display='flex
 const OFM_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 async function mapStyle(){
   try{ const r = await fetch('map/style.json', { cache:'no-cache' }); if(!r.ok) throw 0;
-    const base = new URL('map/', location.href).href; return JSON.parse((await r.text()).split('{BASE}').join(base)); }
-  catch(e){ return OFM_STYLE; } }
+    const base = new URL('map/', location.href).href; MAP_SRC = 'своя'; return JSON.parse((await r.text()).split('{BASE}').join(base)); }
+  catch(e){ MAP_SRC = 'OpenFreeMap'; return OFM_STYLE; } }
+let MAP_SRC = '—';
 async function initMap(){
   if(!window.maplibregl){ showFallback(); return; }
   const style = await mapStyle();
@@ -2426,6 +2429,30 @@ function walkDoneCard(){ const w = trip.walked; if(!w) return ''; const f = stat
   if(!f) return `<div class="offer"><div class="t">Понравилась прогулка?</div><div class="m" style="margin:4px 0 12px">Сохрани — будет сверху в «Погулять рядом», когда ты рядом</div><button class="chip on press" onclick="saveFavWalk()">${ic('Звезда', 16)} Сохранить прогулку</button></div>`;
   if(state.walkRename) return `<div class="offer"><div class="t">Название прогулки</div><div class="row" style="gap:8px;margin-top:8px"><input id="wname" class="q" value="${esc(f.name)}" maxlength="40" aria-label="Название прогулки" onkeydown="if(event.key==='Enter') renameFavWalk()"><button class="chip on press" onclick="renameFavWalk()">Готово</button></div></div>`;
   return `<div class="offer"><div class="t" style="display:flex;align-items:center;gap:6px">${ic('Звезда', 16)}<span>${esc(f.name)}</span></div><div class="m" style="margin:4px 0 12px">В любимых — будет сверху в «Погулять рядом», когда ты рядом</div><button class="chip press" onclick="state.walkRename=true;render();setTimeout(()=>{const i=document.getElementById('wname');if(i){i.focus();i.select();}},50)">Переименовать</button></div>`; }
+
+/* ================= «Сообщить о проблеме»: выжимка в буфер — тестер вставляет её в сообщение и дописывает, что случилось =================
+   Точка округлена до ~100 м: видно район, не адрес. Последние ошибки приложения — тоже сюда. */
+const ERRS = [];
+window.addEventListener('error', e => { ERRS.push(String(e.message || e.error || '').slice(0, 140)); if(ERRS.length > 3) ERRS.shift(); });
+window.addEventListener('unhandledrejection', e => { ERRS.push(String((e.reason && (e.reason.message || e.reason)) || '').slice(0, 140)); if(ERRS.length > 3) ERRS.shift(); });
+function reportText(){ const d = new Date(), pl = state.dest && PLACES[state.dest], o = OPTIONS[state.sel] || (trip.on && trip.o), r3 = a => a ? a.map(x => x.toFixed(3)).join(', ') : '—';
+  const L = [];
+  L.push('Своя ГИС ' + APP_VERSION + ' · ' + d.toLocaleString('ru-RU'));
+  L.push('Экран: ' + (trip.on ? 'ведение' : state.view) + ' · режим: ' + (DEMO_CLOCK ? 'демо' : 'обычный'));
+  if(pl) L.push('Куда: ' + pl.name.replace(/\u00a0/g, ' '));
+  if(pl || liveWalk()) L.push('Откуда: ' + (state.from ? (state.from.home ? 'дом' : state.from.name) : 'где я сейчас'));
+  if(o) L.push('Способ: ' + o.name);
+  if(trip.on) L.push('Ведение: ' + (trip.real ? 'по GPS' : 'по времени') + ' · отрезок ' + ((trip.li || 0) + 1) + ' из ' + (trip.o ? trip.o.legs.length : '?') + (trip.off ? ' · сошёл с маршрута' : ''));
+  const t = TRIPS[TRIPS.length - 1]; if(t) L.push('Последняя поездка: ' + t.to + ' · прогноз ' + Math.round(t.plan) + ', вышло ' + Math.round(t.fact) + ' мин');
+  L.push('Геопозиция: ' + (GEO.denied ? 'запрещена' : GEO.pos ? 'есть, точность ' + Math.round(GEO.acc || 0) + ' м, ' + Math.round((Date.now() - GEO.at) / 1000) + ' с назад' : 'нет') + ' · примерно ' + r3(GEO.pos || hereAt()));
+  L.push('Карта: ' + (mapOk ? MAP_SRC : 'не загрузилась'));
+  if(ERRS.length) L.push('Ошибки: ' + ERRS.join(' | '));
+  L.push('Браузер: ' + navigator.userAgent.replace(/^Mozilla\/5\.0 /, '').slice(0, 120));
+  L.push(''); L.push('Что случилось: ');
+  return L.join('\n'); }
+async function reportProblem(){ const txt = reportText();
+  try{ await navigator.clipboard.writeText(txt); toast('Скопировано — вставь в сообщение и допиши, что случилось'); }
+  catch(e){ prompt('Скопируй и отправь вместе с описанием:', txt); } }
 
 /* ================= СТАРТ ================= */
 // Сохранённое между сеансами (только на этом телефоне): шаблоны, недавние, визиты, отказы, включённость модулей.
