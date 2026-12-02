@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.6', APP_DATE = '02.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.7', APP_DATE = '02.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -943,6 +943,75 @@ function mvtLayer(buf, want){
       out.push({ props, x: zz(geom[1]) / ext, y: zz(geom[2]) / ext, type }); }
     p = end; }
   return out; }
+/* ----- Улицы и парки из своей карты (map/tiles): кольца прогулок — по улицам и паркам, а не дворами -----
+   Промежуточные точки кольца ставим на ближайшую улицу (в парке — не трогаем); у готового кольца считаем долю «дворов» —
+   ни у улицы (20 м), ни в парке. Своей карты нет — как раньше. */
+// Разбор кусочка целиком: нужные слои, линии и полигоны — координаты в долях кусочка 0..1
+function mvtGeom(buf, want){
+  const b = new Uint8Array(buf); let p = 0;
+  const vi = () => { let r = 0, s = 0, c; do{ c = b[p++]; r += (c & 127) * 2 ** s; s += 7; }while(c & 128); return r; };
+  const skip = w => { if(w === 0) vi(); else if(w === 1) p += 8; else if(w === 2){ const l = vi(); p += l; } else if(w === 5) p += 4; };
+  const str = e => new TextDecoder().decode(b.subarray(p, e)), zz = n => (n >> 1) ^ -(n & 1);
+  const out = [];
+  while(p < b.length){ const k = vi(), f = k >> 3, w = k & 7;
+    if(f !== 3 || w !== 2){ skip(w); continue; }
+    const end = vi() + p; let name = '', ext = 4096; const keys = [], vals = [], feats = [];
+    while(p < end){ const k2 = vi(), f2 = k2 >> 3, w2 = k2 & 7;
+      if(f2 === 1){ const l = vi(); name = str(p + l); p += l; }
+      else if(f2 === 3){ const l = vi(); keys.push(str(p + l)); p += l; }
+      else if(f2 === 4){ const e2 = vi() + p; let v = null;
+        while(p < e2){ const k3 = vi(), f3 = k3 >> 3, w3 = k3 & 7;
+          if(f3 === 1){ const l = vi(); v = str(p + l); p += l; } else if(f3 >= 4 && f3 <= 6 && w3 === 0){ v = vi(); } else if(f3 === 7){ v = !!vi(); } else skip(w3); }
+        vals.push(v); }
+      else if(f2 === 2){ const l = vi(); feats.push([p, p + l]); p += l; }
+      else if(f2 === 5){ ext = vi(); }
+      else skip(w2); }
+    if(!want.includes(name)){ p = end; continue; }
+    for(const [s, e] of feats){ p = s; const tags = []; let geom = null, type = 0;
+      while(p < e){ const k4 = vi(), f4 = k4 >> 3, w4 = k4 & 7;
+        if(f4 === 2){ const l = vi() + p; while(p < l) tags.push(vi()); }
+        else if(f4 === 3){ type = vi(); }
+        else if(f4 === 4){ const l = vi() + p; const g = []; while(p < l) g.push(vi()); geom = g; }
+        else skip(w4); }
+      if(!geom) continue;
+      const props = {}; for(let i = 0; i + 1 < tags.length; i += 2) props[keys[tags[i]]] = vals[tags[i + 1]];
+      const parts = []; let cur = null, x = 0, y = 0;
+      for(let i = 0; i < geom.length;){ const c = geom[i++], id = c & 7, n = c >> 3;
+        if(id === 7){ if(cur && cur.length) cur.push(cur[0]); continue; }
+        for(let j = 0; j < n; j++){ x += zz(geom[i++]); y += zz(geom[i++]); if(id === 1){ cur = []; parts.push(cur); } cur.push([x / ext, y / ext]); } }
+      out.push({ layer: name, props, type, parts }); }
+    p = end; }
+  return out; }
+const STREET_CLS = new Set(['primary','secondary','tertiary','minor','trunk']);
+const parkCover = c => c.class === 'wood' || (c.class === 'grass' && ['park','recreation_ground','meadow','garden'].includes(c.subclass));
+const ROAD_TILES = {}, ROAD_NEAR = {};
+function tileRoads(x, y){ const key = x + '/' + y;
+  return ROAD_TILES[key] || (ROAD_TILES[key] = (async () => { const r = await fetch('map/tiles/14/' + key + '.pbf'), out = { streets:[], parks:[] }; if(r.status === 404) return out;
+    if(!r.ok) throw new Error('кусочек не открылся'); const n = 2 ** 14;
+    const ll2 = q => [(x + q[0]) / n * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + q[1]) / n))) * 180 / Math.PI];
+    for(const f of mvtGeom(await r.arrayBuffer(), ['transportation','park','landcover'])){ const parts = f.parts.map(pt => pt.map(ll2)), c = f.props;
+      if(f.layer === 'transportation' && f.type === 2 && c.brunnel !== 'tunnel' && (STREET_CLS.has(c.class) || (c.class === 'path' && c.subclass === 'pedestrian'))) out.streets.push(...parts);
+      else if(f.type === 3 && (f.layer === 'park' || (f.layer === 'landcover' && parkCover(c)))) out.parks.push(...parts); }
+    return out; })().catch(e => { delete ROAD_TILES[key]; throw e; })); }
+async function roadsNear(p){ if(!(await hasOwnMap())){ OWN_MAP = null; return null; }   // кусочек точки и 8 соседних
+  const n = 2 ** 14, r = p[1] * Math.PI / 180, x = Math.floor((p[0] + 180) / 360 * n), y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n), key = x + '/' + y;
+  if(ROAD_NEAR[key]) return ROAD_NEAR[key];
+  try{ const ts = []; for(const dx of [-1, 0, 1]) for(const dy of [-1, 0, 1]) ts.push(tileRoads(x + dx, y + dy));
+    const all = await Promise.all(ts), out = { streets: all.flatMap(t => t.streets), parks: all.flatMap(t => t.parks) }; return ROAD_NEAR[key] = out; }catch(e){ return null; } }
+function segNear(p, a, b){ const kx = Math.cos(a[1] * Math.PI / 180), ax = (b[0]-a[0]) * kx, ay = b[1]-a[1], px = (p[0]-a[0]) * kx, py = p[1]-a[1];
+  const u = ax || ay ? Math.max(0, Math.min(1, (px*ax + py*ay) / (ax*ax + ay*ay))) : 0, q = [a[0] + (b[0]-a[0]) * u, a[1] + (b[1]-a[1]) * u]; return [dist(p, q), q]; }
+function inRing(p, r){ let c = false; for(let i = 0, j = r.length - 1; i < r.length; j = i++){ const a = r[i], b = r[j]; if((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0]-a[0]) * (p[1]-a[1]) / (b[1]-a[1]) + a[0]) c = !c; } return c; }
+async function onStreet(p){   // точка кольца — на ближайшую улицу (до 250 м); в парке — как есть
+  const t = await roadsNear(p); if(!t) return p; if(t.parks.some(r => inRing(p, r))) return p;
+  let best = null, bd = 250; for(const l of t.streets) for(let i = 1; i < l.length; i++){ const [d, q] = segNear(p, l[i-1], l[i]); if(d < bd){ bd = d; best = q; } }
+  return best ? [+best[0].toFixed(5), +best[1].toFixed(5)] : p; }
+async function yardShare(c){   // доля пути не у улицы и не в парке; своей карты нет — null
+  let n = 0, yard = 0;
+  for(let i = 1; i < c.length; i++){ const a = c[i-1], b = c[i], k = Math.max(1, Math.ceil(dist(a, b) / 20));
+    for(let j = 0; j < k; j++){ const p = [a[0] + (b[0]-a[0]) * j / k, a[1] + (b[1]-a[1]) * j / k], t = await roadsNear(p); if(!t) return null; n++;
+      let ok = false; for(const l of t.streets){ for(let m = 1; m < l.length; m++) if(segNear(p, l[m-1], l[m])[0] < 20){ ok = true; break; } if(ok) break; }
+      if(!ok && !t.parks.some(r => inRing(p, r))) yard++; } }
+  return n ? yard / n : null; }
 const POI_OK = new Set(['shop','grocery','clothing_store','fast_food','cafe','restaurant','bar','bakery','pharmacy','bank','post','alcohol_shop','hairdresser','cinema','theatre','museum','library','place_of_worship','hospital','doctors','dentist','beer']);
 const POI_KIND = { pharmacy:'аптеки', cafe:'кафе', bank:'банка', post:'почты', bakery:'пекарни' };
 const POI_TILES = {};   // z14 x/y → обещание списка точек (один раз на кусочек)
@@ -1067,16 +1136,26 @@ function chooseDirs(o, green, avoid){   // три кольца: из 20 случ
     const hist = d.reduce((s, x) => s + avoid.reduce((t, a) => t + (angGap(x.th, a) < 50 ? 1 : 0), 0), 0), sc = Math.min(gap, 90) / 90 - hist * 0.5 + Math.random() * 0.1;
     if(sc > bs){ bs = sc; best = d; } }
   return best; }
+async function loopTry(o, A, B){   // без разворотов на промежуточных точках: не «заходим во двор и обратно»
+  const j = await osrm('route/v1/foot/' + [o, A, B, o].map(ll).join(';') + '?overview=full&geometries=geojson&steps=true&continue_straight=true'), r = j.routes[0];
+  return { m: r.distance, coords: r.geometry.coordinates.map(c => [+c[0].toFixed(5), +c[1].toFixed(5)]), turns: osrmTurns(r), exact:true }; }
 async function makeLoop(o, min, green, dir){
   const D = min * STROLL_MPM; let R = D / 6.8;
   const { near, th } = dir || chooseDir(o, min, green, []);
+  // точки кольца: к парку (если выбран) и вбок — обе на улице; парк не теряем и при пересчёте длины
+  const pts = async (t, R) => Promise.all([near ? near.at : onStreet(destPt(o, R, t - 35)), onStreet(destPt(o, R, t + 35))]);
   let best = null;
   for(let i = 0; i < 2; i++){
-    const A = near && i === 0 ? near.at : destPt(o, R, th - 35), B = destPt(o, R, th + 35);
-    try{ const j = await osrm('route/v1/foot/' + [o, A, B, o].map(ll).join(';') + '?overview=full&geometries=geojson&steps=true'), r = j.routes[0];
-      best = { min, m: r.distance, coords: r.geometry.coordinates.map(c => [+c[0].toFixed(5), +c[1].toFixed(5)]), turns: osrmTurns(r), exact:true };
-      if(Math.abs(r.distance - D) / D < 0.25) break; R *= D / r.distance; }
-    catch(e){ best = { min, m: D, coords:[o, destPt(o, R, th - 35), destPt(o, R, th + 35), o], turns:[], exact:false }; break; } }
+    try{ const [A, B] = await pts(th, R), r = await loopTry(o, A, B); best = r;
+      if(Math.abs(r.m - D) / D < 0.25) break; R *= D / r.m; }
+    catch(e){ if(!best) best = { min, m: D, coords:[o, destPt(o, R, th - 35), destPt(o, R, th + 35), o], turns:[], exact:false }; break; } }
+  if(best && best.exact){ best.min = min;
+    // дворов больше трети — пробуем ещё два направления рядом и берём кольцо, где дворов меньше
+    // выбор — по дворам и по тому, насколько длина совпадает с обещанными минутами
+    const cost = r => r.yard + 1.5 * Math.abs(r.m - D) / D;
+    try{ best.yard = await yardShare(best.coords);
+      if(best.yard != null && (best.yard > 0.3 || Math.abs(best.m - D) / D > 0.25)) for(const t of [th - 30, th + 30]){ try{ const [A, B] = await pts(t, R), r = await loopTry(o, A, B);
+        r.min = min; r.yard = await yardShare(r.coords); if(r.yard != null && cost(r) < cost(best) - 0.05) best = r; }catch(e){} } }catch(e){} }
   if(!best) return null;
   const seen = new Set(); best.pois = green.filter(g => !seen.has(g.n) && best.coords.some(c => dist(c, g.c || g.at) < Math.max(350, g.r || 0)) && seen.add(g.n)).slice(0, 4).map(g => ({ e:'Лист', n: g.n, d: g.water ? 'у воды' : 'зелень', at: g.at, extra:'по пути' }));
   best.via = best.pois[0] ? best.pois[0].n : ''; best.th = th;
@@ -1102,7 +1181,7 @@ function loopOptions(){ const L = LIVE.loops, o = originPt(); if(!L || !o || L.k
       detail: 'любимая · ' + (d < 60 ? 'начинается здесь' : 'до начала ' + kmText(d)), pois: f.pois || [],
       legs:[{ type:'walk', coords: f.coords, turns: f.turns || [], len: f.m, lo: +(t * 0.9).toFixed(1), hi: +(t * 1.15).toFixed(1), label:'Кольцо ' + kmText(f.m) + ' и обратно', lm:'Можно сократить в любой момент', tip:'Почти на месте' }] }; });
   for(const x of L.list){ const t = x.m / STROLL_MPM;
-    out['stroll' + x.min] = { name:'Прогулка ~' + x.min + ' мин', ico:'Лист', bg:'#E3F5EA', fg:'#1A6B40', price: kmText(x.m), tail:[0, 0, 0], noTarget:true, purpose:'walk', order: x.min, via: x.via, loopMin: x.min,
+    out['stroll' + x.min] = { name:'Прогулка ~' + Math.max(5, Math.round(x.m / STROLL_MPM / 5) * 5) + ' мин',   /* в названии — настоящие минуты по длине кольца */ ico:'Лист', bg:'#E3F5EA', fg:'#1A6B40', price: kmText(x.m), tail:[0, 0, 0], noTarget:true, purpose:'walk', order: x.min, via: x.via, loopMin: x.min,
       verb:'Выходи', cta:'Начать прогулку', stopLabel:'Закончить прогулку', endToast:'Прогулка закончена',
       detail: (x.via ? 'через ' + x.via : 'кольцо по улицам') + ' и обратно' + (x.exact ? '' : ' · примерно'), pois: x.pois,
       legs:[{ type:'walk', coords: x.coords, turns: x.turns, len: x.m, lo: +(t * 0.9).toFixed(1), hi: +(t * 1.15).toFixed(1),

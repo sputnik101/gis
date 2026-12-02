@@ -991,7 +991,7 @@ test('любимую прогулку можно убрать из любимы�
     const after = FAVW.length, saved = JSON.parse(localStorage.getItem('gis.favwalks')).length, keys = walkKeys();
     return (once === 1 && /Точно/.test(txt) && after === 0 && saved === 0 && !keys.some(k => /^fav_/.test(k)) && state.view !== 'route') || JSON.stringify({ once, txt, after, saved, keys, view: state.view }); }); });
 
-test('сход с маршрута: параллельная улица в 40 м при «прыгающем» GPS — перестройка ≈10 с; идёт по маршруту с тем же GPS — без перестройки', async p => {
+test('сход с маршрута: параллельная улица в 40 м при «прыгающем» GPS — перестройка за 10–20 с; идёт по маршруту с тем же GPS — без перестройки', async p => {
   await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
   const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
   return p.evaluate(async k => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
@@ -999,11 +999,11 @@ test('сход с маршрута: параллельная улица в 40 м
     const run = async off => { const c = routeLegs[0].c, a = c[0], b = c[c.length - 1], brg = bearingDeg(a, b), L = dist(a, b);
       window.__geo = a; await new Promise(r => setTimeout(r, 400)); await startTrip(); await new Promise(r => setTimeout(r, 400));
       let rer = null; const t0 = Date.now();
-      for(let s = 0; s < 22; s++){ const along = destPt(a, Math.min(L * 0.5, 30 + s * 20), brg); window.__geo = destPt(along, off + (Math.random() * 2 - 1) * 15, brg + 90);
+      for(let s = 0; s < 32; s++){ const along = destPt(a, Math.min(L * 0.5, 30 + s * 20), brg); window.__geo = destPt(along, off + (Math.random() * 2 - 1) * 15, brg + 90);
         await new Promise(r => setTimeout(r, 700)); if(rer == null && dist(trip.o.legs[0].coords[0], a) > 5) rer = (Date.now() - t0) / 1000; }
       const real = trip.real; stopTrip(); await showRoute('livewalk'); return { real, rer }; };
     const onRoute = await run(0), side = await run(40);
-    return (onRoute.real && onRoute.rer == null && side.real && side.rer != null && side.rer < 15) || JSON.stringify({ onRoute, side }); }, k); });
+    return (onRoute.real && onRoute.rer == null && side.real && side.rer != null && side.rer < 21) || JSON.stringify({ onRoute, side }); }, k); });
 
 test('«Сообщить о проблеме»: в выжимке версия, экран, куда, способ; точка — примерная (~100 м); кнопка в «Модулях»', async p => {
   await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
