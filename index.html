@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.3', APP_DATE = '01.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.4', APP_DATE = '02.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1696,7 +1696,10 @@ function useTemplate(i, retried){ const t = state.templates[i]; if(!t) return;
 /* ===== Сход с маршрута в пути: дальше 30 м от линии дольше 6 с — показываем реальную точку; дольше 10 с — перестраиваем пеший участок от тебя ===== */
 const OFF_M = 30, BACK_M = 20, OFF_MS = 6000, REROUTE_MS = 10000;   // сход: дальше 30 м; вернулся: 2 точки подряд ближе 20 м; реальная точка — через 6 с, перестройка — через 10 с
 async function rerouteLeg(li){ const o = trip.o, l = o.legs[li], leg = routeLegs[li]; if(!l || !leg || !GEO.pos || trip.rerouting) return;
-  trip.rerouting = true; const from = GEO.pos, to = leg.c[leg.c.length - 1];
+  trip.rerouting = true; const from = GEO.pos, last = li === o.legs.length - 1, dest = state.dest && PLACES[state.dest];
+  // последний пеший отрезок — к самому месту, а не к концу старой линии (она лежит на «той» стороне дома); иначе — к концу отрезка (вход в метро)
+  const to = last && dest && dest.at && !o.noTarget ? dest.at : leg.c[leg.c.length - 1];
+  toast('Перестраиваю…'); if(mapOk) try{ map.setPaintProperty('walk', 'line-opacity', 0.35); map.setPaintProperty('walk-case', 'line-opacity', 0.18); }catch(e){}
   try{ const w = await walkPath(from, to); if(!trip.on || trip.li !== li) return;
     Object.assign(l, { coords: w.coords, turns: w.turns || [], len: w.m });
     routeLegs[li] = Object.assign({ l }, prepLeg(w.coords, l));
@@ -1708,7 +1711,8 @@ async function rerouteLeg(li){ const o = trip.o, l = o.legs[li], leg = routeLegs
     if(mapOk){ const fc = t => ({ type:'FeatureCollection', features: routeLegs.filter(x => x.l.type === t).map(x => ({ type:'Feature', geometry:{ type:'LineString', coordinates:x.c }, properties:{} })) });
       map.getSource('r-walk').setData(fc('walk')); }
     toast('Перестроил от тебя'); say('Перестроил маршрут от тебя'); }
-  catch(e){} finally{ trip.rerouting = false; trip.offAt = trip.off ? trip.offAt : 0; } }
+  catch(e){} finally{ trip.rerouting = false; trip.offAt = trip.off ? trip.offAt : 0;
+    if(mapOk) try{ map.setPaintProperty('walk', 'line-opacity', 1); map.setPaintProperty('walk-case', 'line-opacity', 0.5); }catch(e){} } }   /* новая линия проступает плавно (переход в стиле линии) */
 /* ===== «Куда» — точкой на карте: долгое нажатие на карту или «Указать на карте» (прицел) в поиске =====
    Точка становится обычным живым местом: маршрут, шаблоны, история. Подпись — адрес (один запрос к Nominatim), нет — «Точка у м. …» */
 let MP_MARK = null, MP_SEQ = 0;
@@ -2110,8 +2114,8 @@ function addRouteLayers(){
   map.addLayer({id:'car',type:'line',source:'r-car',layout:lay,paint:{'line-color':'#FFFFFF','line-width':6}});
   map.addLayer({id:'metro-case',type:'line',source:'r-metro',layout:lay,paint:{'line-color':'#FFFFFF','line-width':10}});
   map.addLayer({id:'metro',type:'line',source:'r-metro',layout:lay,paint:{'line-color':['coalesce',['get','c'],'#2E6FE6'],'line-width':6}});
-  map.addLayer({id:'walk-case',type:'line',source:'r-walk',layout:lay,paint:{'line-color':'#14113A','line-width':8,'line-opacity':0.5}});
-  map.addLayer({id:'walk',type:'line',source:'r-walk',layout:lay,paint:{'line-color':'#FFFFFF','line-width':4,'line-dasharray':[0.1,2]}});
+  map.addLayer({id:'walk-case',type:'line',source:'r-walk',layout:lay,paint:{'line-color':'#14113A','line-width':8,'line-opacity':0.5,'line-opacity-transition':{duration:600}}});
+  map.addLayer({id:'walk',type:'line',source:'r-walk',layout:lay,paint:{'line-color':'#FFFFFF','line-width':4,'line-dasharray':[0.1,2],'line-opacity-transition':{duration:600}}});
   map.addLayer({id:'passed',type:'line',source:'r-me',layout:lay,paint:{'line-color':'#D7F26B','line-width':6}});
 }
 // подписи карты — только по-русски: русское название, если есть, иначе как в OSM (без латиницы и «Moscow»)
@@ -2196,7 +2200,8 @@ async function startTrip(demo){
   sheet.inert = true; snap('hidden'); document.getElementById('guide').classList.add('on');
   document.getElementById('attrib').classList.add('guiding');
   document.getElementById('recenter').hidden = true;
-  Object.assign(trip, { offAt:0, off:false, onFix:0, fixAt:0, rerouting:false, maxF:0, legAt:[0], logged:null, free:false, touching:false, hold:false, easing:false, touchAt:0, cam:null, t:0, buzzed:false, lastLeg:-1, smoothBrg: mapOk ? map.getBearing() : 0, lastSet:0, lastHtml:'', li:0, legT0:0, t0:Date.now(), late:null });
+  const destAt = !o.noTarget && isLive(state.dest) && PLACES[state.dest] ? PLACES[state.dest].at : null;
+  Object.assign(trip, { destAt, startD: destAt && trip.real && GEO.pos ? dist(GEO.pos, destAt) : 0, offAt:0, off:false, onFix:0, fixAt:0, rerouting:false, maxF:0, legAt:[0], logged:null, free:false, touching:false, hold:false, easing:false, touchAt:0, cam:null, t:0, buzzed:false, lastLeg:-1, smoothBrg: mapOk ? map.getBearing() : 0, lastSet:0, lastHtml:'', li:0, legT0:0, t0:Date.now(), late:null });
   document.getElementById('speedBtn').hidden = trip.real;
   trip.legs = o.legs.map((l,i)=>legMin(k,i)); if(trip.extraMin) trip.legs[0] += Math.round(trip.extraMin);   /* путь до начала любимой прогулки */
   { let t0 = tripStart(k); trip.hints = o.legs.map((l,i) => { const h = collect('stepHints', legView(k, l, 'guide'), t0); t0 += trip.legs[i]; return h; }); }   // подсказки модулей на каждый шаг
@@ -2252,6 +2257,8 @@ function realStep(){
     else f = l.type === 'walk' ? Math.min(1, el / lm) : (el > lm * 1.6 ? 1 : Math.min(0.99, el / lm));
     if(f >= 1 && !lastLeg){ trip.li++; trip.legT0 = now; trip.legAt[trip.li] = now; trip.maxF = 0; continue; }
     trip.t = trip.legs.slice(0, li).reduce((a, b) => a + b, 0) + Math.min(1, f) * lm;
+    // подошёл к месту назначения с любой стороны (ближе 30 м) — на месте, даже если не дошёл до конца линии
+    if(lastLeg && fresh && trip.destAt && trip.startD > 60 && dist(GEO.pos, trip.destAt) < 30) f = 1;
     if(f >= 1 && lastLeg) trip.t = trip.total;
     return; } }
 // Успеваешь ли: прогноз прибытия от настоящего времени и пройденной части; стало «не успеть» — сказать один раз

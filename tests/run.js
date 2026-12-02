@@ -1014,6 +1014,28 @@ test('«Сообщить о проблеме»: в выжимке версия, 
     return (txt.includes('Своя ГИС ' + APP_VERSION) && /Экран: route/.test(txt) && /Куда: улица Милашенкова/.test(txt) && /Способ: /.test(txt) && /примерно 37\.638, 55\.765/.test(txt) && !/37\.6384/.test(txt) && /Что случилось:/.test(txt) && /Сообщить о проблеме/.test(mods))
       || txt; }); });
 
+test('подходишь к дому с другой стороны: перестройка ведёт к самому месту, «Ты на месте» — в 30 м с любой стороны', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
+    const D = PLACES[k].at, f0 = window.fetch; let oldEnd = null;
+    // как настоящий сервис: путь к дому кончается на улице, с которой подходит, — в 45 м от точки дома
+    window.fetch = async (url, o) => { const r = await f0(url, o); url = String(url);
+      if(!url.includes('/route/v1/foot/')) return r; const pts = url.split('/foot/')[1].split('?')[0].split(';').map(x => x.split(',').map(Number)), last = pts[pts.length - 1];
+      if(dist(last, D) > 3) return r; const j = await r.json(); const g = j.routes[0].geometry.coordinates, A = g[0];
+      if(!oldEnd) oldEnd = destPt(D, 45, bearingDeg(D, A)); if(dist(A, D) > 200){ g[g.length - 1] = oldEnd; }
+      return { ok:true, status:200, json: async () => j, text: async () => JSON.stringify(j) }; };
+    for(const key of Object.keys(LIVE.routes)) if(key.startsWith(k + '|')) delete LIVE.routes[key];   /* маршрут — заново, уже через «настоящий» сервис */
+    setFrom(homeFrom()); await wait(() => liveRoute(k)); state.sel = 'livewalk'; go('route'); await showRoute('livewalk');
+    const A = routeLegs[0].c[0], brg = bearingDeg(A, D), end0 = routeLegs[0].c[routeLegs[0].c.length - 1];
+    window.__geo = A; await new Promise(r => setTimeout(r, 400)); await startTrip(); await new Promise(r => setTimeout(r, 400));
+    const B = destPt(D, 70, brg + 90); window.__geo = B;   // обошёл дом: в 70 м сбоку
+    await new Promise(r => setTimeout(r, 11500)); const c = trip.o.legs[0].coords, end = c[c.length - 1];
+    const old = Math.round(dist(end0, D)), toDest = Math.round(dist(end, D));
+    window.__geo = destPt(D, 20, brg + 90); await new Promise(r => setTimeout(r, 1500));   // в 20 м от дома со своей стороны
+    const view = state.view, on = trip.on, dbg = { destAt: trip.destAt, startD: Math.round(trip.startD || 0), li: trip.li };
+    return (old > 30 && toDest < 5 && view === 'done' && !on) || JSON.stringify({ old, toDest, view, on, dbg }); }, k); });
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   let fail = 0;
