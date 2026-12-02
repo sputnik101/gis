@@ -1077,6 +1077,41 @@ test('кольцо прогулки кончается, когда обошёл 
     window.__geo = destPt(L0.c[0], 12, 45); await sl(800);
     return (early === 'route' && mid.view === 'route' && state.view === 'done') || JSON.stringify({ early, mid, end: state.view, f: trip.maxF }); }); });
 
+
+test('перестройка без сервиса маршрутов: прямую не рисует, старая линия остаётся, одно сообщение, повтор не раньше чем через минуту', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const sl = ms => new Promise(r => setTimeout(r, ms)), T = []; const t0 = toast; toast = m => { T.push(m); t0(m); };
+    setFrom(homeFrom()); for(let i = 0; i < 80 && !liveRoute(k); i++) await sl(50); state.sel = 'livewalk'; go('route'); await showRoute('livewalk');
+    const L0 = routeLegs[0], c0 = JSON.stringify(trip.o ? null : OPTIONS.livewalk.legs[0].coords);
+    window.__geo = L0.c[0]; await sl(400); await startTrip(); await sl(400);
+    const P = along(L0, 0.3), side = destPt(P.p, 70, bearingDeg(L0.c[0], L0.c[L0.c.length - 1]) + 90);
+    window.__geo = P.p; await sl(800); __net.fail = true; const n0 = __net.calls.length;
+    window.__geo = side; await sl(13500); const calls1 = __net.calls.length - n0; await sl(8000); const calls2 = __net.calls.length - n0;
+    const same = JSON.stringify(trip.o.legs[0].coords) === c0, msgs = T.filter(m => /нет связи/.test(m)).length, rebuilt = T.filter(m => /Перестроил/.test(m)).length;
+    return (same && msgs === 1 && rebuilt === 0 && calls1 >= 1 && calls2 === calls1 && trip.on) || JSON.stringify({ same, msgs, rebuilt, calls1, calls2, T }); }, k); });
+test('шум GPS в стороне от линии: новый путь совпадает со старым — линию не меняем и молчим', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const sl = ms => new Promise(r => setTimeout(r, ms)), T = []; const t0 = toast; toast = m => { T.push(m); t0(m); };
+    setFrom(homeFrom()); for(let i = 0; i < 80 && !liveRoute(k); i++) await sl(50); state.sel = 'livewalk'; go('route'); await showRoute('livewalk');
+    const L0 = routeLegs[0], c0 = JSON.stringify(OPTIONS.livewalk.legs[0].coords), f1 = window.fetch;
+    // как настоящий сервис: путь от точки в стороне начинается на той же улице — на старой линии
+    window.fetch = async url => { url = String(url); if(!url.includes('/route/v1/foot/')) return f1(url); __net.calls.push(url);
+      const pts = url.split('/foot/')[1].split('?')[0].split(';').map(s => s.split(',').map(Number)), L = routeLegs[0], pr = project(L, pts[0]), a = along(L, pr.f).p;
+      return { ok:true, status:200, json: async () => ({ code:'Ok', routes:[{ distance: (1 - pr.f) * L.tot, geometry:{ coordinates:[a, pts[1]] } }] }) }; };
+    window.__geo = L0.c[0]; await sl(400); await startTrip(); await sl(400);
+    const brg = bearingDeg(L0.c[0], L0.c[L0.c.length - 1]); window.__geo = along(L0, 0.3).p; await sl(800);
+    window.__geo = destPt(along(L0, 0.3).p, 40, brg + 90); await sl(13500);
+    const same = JSON.stringify(trip.o.legs[0].coords) === c0, rebuilt = T.filter(m => /Перестр/.test(m)).length, asked = __net.calls.filter(u => u.includes('/route/v1/foot/')).length;
+    return (same && rebuilt === 0 && asked >= 1 && trip.on) || JSON.stringify({ same, rebuilt, asked, T }); }, k); });
+test('примерный путь (сервис не ответил) не хранится 30 дней: через 2 минуты маршрут считается заново, в память не пишется', async p => {
+  const k = await liveSetup(p, 'Милашенкова 4А', true);
+  return p.evaluate(k => { const key = Object.keys(LIVE.routes).find(x => x.startsWith(k + '|')), r = LIVE.routes[key];
+    const stored = JSON.parse(localStorage.getItem('gis.live') || '{}').routes || {}; const kept = key in stored;
+    const fresh = !!liveRoute(k, r.from.split(',').map(Number)); r.at -= 3 * 60000; const stale = !liveRoute(k, r.from.split(',').map(Number));
+    return (r.exact === false && !kept && fresh && stale) || JSON.stringify({ exact: r.exact, kept, fresh, stale }); }, k); });
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   let fail = 0;
