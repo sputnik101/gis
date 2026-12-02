@@ -661,8 +661,8 @@ test('живые: на маршруте — шаги «Переход», лин�
     return ok || t.slice(0, 400); }); });
 
 const stubGeo = (p, lon, lat) => p.evaluate(([lon, lat]) => { window.__geo = [lon, lat];
-  const fix = () => ({ coords:{ longitude: window.__geo[0], latitude: window.__geo[1], accuracy:10 } });
-  Object.defineProperty(navigator, 'geolocation', { configurable:true, value:{ getCurrentPosition(ok){ setTimeout(() => ok(fix()), 10); }, watchPosition(ok){ const id = setInterval(() => ok(fix()), 200); return id; }, clearWatch(id){ clearInterval(id); } } }); }, [lon, lat]);
+  const fix = () => ({ coords:{ longitude: window.__geo[0], latitude: window.__geo[1], accuracy: window.__acc || 10 } });
+  Object.defineProperty(navigator, 'geolocation', { configurable:true, value:{ getCurrentPosition(ok){ setTimeout(() => ok(fix()), 10); }, watchPosition(ok){ const id = setInterval(() => { if(!window.__nofix) ok(fix()); }, 200); return id; }, clearWatch(id){ clearInterval(id); } } }); }, [lon, lat]);
 test('живые: «Где я сейчас» — маршрут от текущей точки; шаблоны остаются от дома', async p => {
   const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.7799, 55.7877);   // у Измайловской
   return p.evaluate(async k => { LIVE.here = null; setFrom(null); for(let i = 0; i < 60 && (state.locating || !liveRoute(k)); i++) await new Promise(r => setTimeout(r, 50)); const first = OPTIONS.live && OPTIONS.live.legs[0].label;
@@ -834,7 +834,7 @@ test('обычный режим (без ?demo): ни демо-мест в пои
       && act.every(id => ['metro','walk','live','pace','leave'].includes(id)) && /Версия \d/.test(mods);
     return ok || JSON.stringify({ act, mods: mods.slice(-500) }); }); });
 
-test('журнал поездок: настоящая поездка записывается, «Мои поездки» на главном, темп пешком подстраивается с трёх поездок', async p => {
+test('журнал поездок: настоящая поездка записывается, «Мои поездки» на главном, темп сам не подстраивается (неделя наблюдения)', async p => {
   const one = () => p.evaluate(async () => { restart(); openPlace('baum'); go('compare'); pick('walk'); await startTrip(true);
     const o = trip.o, L = trip.legs; trip.real = true; let t = 0; trip.legAt = L.map(m => { const s = t; t += m * (o.legs[trip.legAt.length] && o.legs[0].type === 'walk' ? 1.2 : 1.2); return s; });
     trip.t0 = Date.now() - t * 60000; finish(); return { done: document.body.innerText, n: TRIPS.length }; });
@@ -844,8 +844,8 @@ test('журнал поездок: настоящая поездка запис�
   await one(); await one();
   const r = await p.evaluate(() => { restart(); const home = document.body.innerText; go('trips'); const list = document.body.innerText;
     return { home, list, wk: paceMod().data().walkK, n: TRIPS.length, saved: JSON.parse(localStorage.getItem('gis.trips')).length }; });
-  const ok = /Прогноз — \d+\sмин, вышло \d+\sмин/.test(a.done) && /Мои поездки/.test(home1) && /с трёх прогноз/.test(home1)
-    && r.n === 3 && r.saved === 3 && /на 20% дольше/.test(r.home) && /прогноз \d+, вышло \d+\sмин/.test(r.list) && r.wk >= 1.15 && r.wk <= 1.25;
+  const ok = /Прогноз — \d+\sмин, вышло \d+\sмин/.test(a.done) && /Мои поездки/.test(home1) && /Поездок: 1/.test(home1) && !/с трёх прогноз/.test(home1)
+    && r.n === 3 && r.saved === 3 && /на 20% дольше/.test(r.home) && /прогноз \d+, вышло \d+\sмин/.test(r.list) && r.wk === 1 && !/подстраивается/.test(r.home);   /* неделя наблюдения: темп сам не подстраивается */
   return ok || JSON.stringify({ done: a.done.slice(0, 300), home1: home1.slice(0, 300), r: Object.assign(r, { home: r.home.slice(0, 400), list: r.list.slice(0, 500) }) }); });
 
 test('живая прогулка ведётся по GPS (не демо-проигрыш) и не «кончается» у старта кольца', async p => {
@@ -1035,6 +1035,47 @@ test('подходишь к дому с другой стороны: перес�
     window.__geo = destPt(D, 20, brg + 90); await new Promise(r => setTimeout(r, 1500));   // в 20 м от дома со своей стороны
     const view = state.view, on = trip.on, dbg = { destAt: trip.destAt, startD: Math.round(trip.startD || 0), li: trip.li };
     return (old > 30 && toDest < 5 && view === 'done' && !on) || JSON.stringify({ old, toDest, view, on, dbg }); }, k); });
+
+
+test('без свежего GPS пеший участок не идёт по часам: «Жду геопозицию», без ложного «Ты на месте»; плохая точность — так же', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); }, sl = ms => new Promise(r => setTimeout(r, ms));
+    setFrom(homeFrom()); await wait(() => liveRoute(k)); const key = Object.keys(OPTIONS).find(x => OPTIONS[x].legs && OPTIONS[x].legs.length === 1 && OPTIONS[x].legs[0].type === 'walk' && isLive(state.dest)) || 'livewalk';
+    state.sel = key; go('route'); await showRoute(key); const L0 = routeLegs[0];
+    window.__geo = L0.c[0]; await sl(400); await startTrip(); await sl(400);
+    window.__geo = along(L0, 0.2).p; await sl(800); const f1 = trip.maxF;
+    window.__nofix = true; GEO.at = Date.now() - 25000; trip.legT0 -= 300; trip.t0 -= 300 * 60000;   // GPS пропал, прошло 5 часов
+    await sl(600); const a = { view: state.view, maxF: trip.maxF, wait: /Жду геопозицию/.test(document.getElementById('gtop').innerText) };
+    window.__nofix = false; window.__acc = 300; window.__geo = along(L0, 0.9).p; await sl(800);   // точка есть, но точность 300 м
+    const b = { view: state.view, maxF: trip.maxF };
+    window.__acc = 10; await sl(800); const c = { maxF: trip.maxF };
+    return (f1 > 0.1 && a.view === 'route' && Math.abs(a.maxF - f1) < 0.01 && a.wait && b.view === 'route' && Math.abs(b.maxF - f1) < 0.01 && c.maxF > 0.8) || JSON.stringify({ f1, a, b, c }); }, k); });
+test('пешком до метро: ушёл под землю у входа — шаг метро начинается; GPS пропал за 300 м до входа — ведение ждёт', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); }, sl = ms => new Promise(r => setTimeout(r, ms));
+    setFrom(homeFrom()); await wait(() => liveRoute(k)); const key = Object.keys(OPTIONS).find(x => OPTIONS[x].legs && OPTIONS[x].legs[0].type === 'walk' && OPTIONS[x].legs.some(l => l.type === 'metro'));
+    if(!key) return 'нет маршрута с метро: ' + Object.keys(OPTIONS).join(',');
+    const run = async endM => { state.sel = key; go('route'); await showRoute(key); const L0 = routeLegs[0], tot = L0.tot;
+      window.__nofix = false; window.__geo = L0.c[0]; await sl(400); await startTrip(); await sl(400);
+      window.__geo = along(L0, Math.max(0, 1 - endM / tot)).p; await sl(800);
+      window.__nofix = true; GEO.at = Date.now() - 25000; trip.legT0 -= 60; await sl(600);
+      const r = { li: trip.li, tot: Math.round(tot) }; stopTrip(); trip.on = false; return r; };
+    const near = await run(60), far = await run(310);
+    return (near.li >= 1 && far.li === 0) || JSON.stringify({ key, near, far }); }, k); });
+test('кольцо прогулки кончается, когда обошёл и вернулся к старту (а не висит на «ещё 1 мин»)', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  await stubGeo(p, 37.6384, 55.7652);
+  await p.evaluate(() => { window.fetch = async () => { throw new Error('нет сети'); }; });
+  return p.evaluate(async () => { const sl = ms => new Promise(r => setTimeout(r, ms));
+    walkNearby(); for(let i = 0; i < 100 && (state.locating || LIVE.loopsPending || !LIVE.loops); i++) await sl(50);
+    pick(walkKeys()[0]); await startTrip(); await sl(600); const L0 = routeLegs[0];
+    window.__geo = L0.c[0]; await sl(500); const early = state.view;
+    for(const f of [0.2, 0.4, 0.6, 0.8, 0.9]){ window.__geo = along(L0, f).p; await sl(500); }
+    const mid = { view: state.view, f: trip.maxF };
+    window.__geo = destPt(L0.c[0], 12, 45); await sl(800);
+    return (early === 'route' && mid.view === 'route' && state.view === 'done') || JSON.stringify({ early, mid, end: state.view, f: trip.maxF }); }); });
 
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
