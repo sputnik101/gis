@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.7', APP_DATE = '02.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.8', APP_DATE = '03.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -558,11 +558,6 @@ registerModule((() => {
     prepare(T){
       const P = period(T), peak = P.iv === 2, morningPeak = P.key === 420, iv = P.iv || 7;
       for(const o of Object.values(options)){
-        o.closed = !P.iv;
-        const tm = ((Math.round(T) % 1440) + 1440) % 1440;
-        if(!P.iv && tm < 60 + 20) o.closedInfo = { word:'закроется раньше', card:['вход', 'до 1:00', 'не успеть'], head:'Метро закроется раньше, чем дойдёшь',
-          sub:'Вход на станции — до 1:00, а дорога до платформы займёт больше. Доберёшься на такси или пешком' };
-        else o.closedInfo = { word:'ночью не ходит', card:['метро', 'закрыто', 'с ' + fmt(OPEN)], head:'Метро ночью закрыто', sub:'Откроется в ' + fmt(OPEN) + '. Ночью доберёшься на такси или пешком' };
         for(const l of o.legs){
           if(l.model === 'board'){ const d = DEPTH[l.station];
             // время шага из частей: путь до платформы + ожидание (0…интервал) + иногда пропуск полного поезда
@@ -574,7 +569,8 @@ registerModule((() => {
           if(l.model === 'exit'){ const d = DEPTH[l.station];
             l.lo = d.lo; l.hi = d.hi + (peak && d.deep ? 1 : 0);
             l.lm = (l.station === 'Бауманская' ? 'Выход на Бауманской один — наверх по эскалатору' : cap(d.how)) + (peak && d.deep ? '. В час пик у эскалатора бывает очередь' : ''); l.warn = peak && d.deep; }
-        } } } };
+        }
+        const sh = metroShut(o, T); o.closed = !!sh; if(sh) o.closedInfo = sh; } } };
 })());
 // ---- Пешком
 registerModule({ id:'walk', group:'mode', icon:'Пешком', name:'Пешком', desc:'Пешие маршруты и прогулки', where:'Видно в способах и в «Погулять рядом»', on:true,
@@ -1225,15 +1221,28 @@ registerModule({ id:'live', group:'mode', live:true, icon:'Пин', name:'Мар
   prepare(T){
     const P = livePeriod(T), peak = P.iv === 2, morningPeak = P.key === 420, iv = P.iv || 7;
     for(const o of Object.values(this._o)){
-      o.closed = !P.iv && o.legs.some(l => l.type === 'metro');
-      o.closedInfo = { word:'ночью не ходит', card:['метро', 'закрыто', 'с 5:30'], head:'Метро ночью закрыто', sub:'Откроется в 5:30. Ночью доберёшься на такси или пешком' };
       for(const l of o.legs){
         if(l.model === 'board'){ l.parts = [{ tri:[1, 2.5] }, { upto: iv }].concat(morningPeak ? [{ chance:0.25, add: iv }] : []);
           l.lo = 1; l.hi = Math.round(2.5 + iv * (morningPeak ? 2 : 1)); l.lm = 'Поезда ' + P.name + ' — раз в ' + (iv % 1 ? Math.floor(iv) + '–' + Math.ceil(iv) : iv) + ' мин'; }
         if(l.model === 'ride'){ const t = l.base; l.lo = +(t * 0.97).toFixed(1); l.hi = +(t * 1.06 + (peak ? 0.5 : 0)).toFixed(1); /* время линий из OSM уже со стоянками */ }
         if(l.model === 'transfer'){ const w = l.base; l.parts = [{ tri:[w * 0.8, w * 1.3 + (peak ? 1 : 0)] }, { upto: iv }];
           l.lo = +(w * 0.8).toFixed(1); l.hi = +(w * 1.3 + iv + (peak ? 1 : 0)).toFixed(1); l.lm = 'Пешком по переходу и ждать поезд — раз в ' + (iv % 1 ? Math.floor(iv) + '–' + Math.ceil(iv) : iv) + ' мин'; }
-        if(l.model === 'exit'){ l.lo = 1; l.hi = 2.5 + (peak ? 0.5 : 0); l.lm = peak ? 'В час пик у эскалатора бывает очередь' : ''; l.warn = peak; } } } } });
+        if(l.model === 'exit'){ l.lo = 1; l.hi = 2.5 + (peak ? 0.5 : 0); l.lm = peak ? 'В час пик у эскалатора бывает очередь' : ''; l.warn = peak; } }
+      const sh = metroShut(o, T); o.closed = !!sh; if(sh) o.closedInfo = sh; } } });
+
+/* Ночь: входы в метро и переходы между линиями — до 1:00, открытие — в 5:30. Проверяем каждый шаг по «самому долгому» времени
+   (сумма hi от выхода), а не одну точку «выход + 12 мин»: иначе в 0:40 метро «надёжно», а пересадка — в 1:13. */
+const METRO_SHUT = 60, METRO_OPEN = 330;
+function metroShut(o, T){ if(!o.legs.some(l => l.type === 'metro')) return null;
+  let t = T - TRIP_ANCHOR; const m0 = ((Math.round(t) % 1440) + 1440) % 1440, leftOpen = m0 < METRO_SHUT || m0 >= 20 * 60;   // вышел, пока метро работало
+  for(const l of o.legs){ const m = ((Math.round(t) % 1440) + 1440) % 1440, shut = m >= METRO_SHUT && m < METRO_OPEN;
+    if(shut && l.model === 'board') return leftOpen
+      ? { word:'закроется раньше', card:['вход', 'до 1:00', 'не успеть'], head:'Метро закроется раньше, чем дойдёшь', sub:'Вход на станции — до 1:00, а ты будешь у метро около ' + fmt(m) + '. Доберёшься на такси или пешком' }
+      : { word:'ночью не ходит', card:['метро', 'закрыто', 'с ' + fmt(METRO_OPEN)], head:'Метро ночью закрыто', sub:'Откроется в ' + fmt(METRO_OPEN) + '. Ночью доберёшься на такси или пешком' };
+    if(shut && l.model === 'transfer') return { word:'пересадка закроется', card:['пересадка', 'до 1:00', 'не успеть'], head:'Переход закроется раньше, чем доедешь',
+      sub:'Переходы между линиями — до 1:00, а ты будешь на пересадке около ' + fmt(m) + '. Доберёшься на такси или пешком' };
+    t += +l.hi || 0; }
+  return null; }
 
 /* ================= ПРОГНОЗ =================
    Модель (проверка 2, 22.11):

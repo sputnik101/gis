@@ -1112,6 +1112,22 @@ test('примерный путь (сервис не ответил) не хра
     const fresh = !!liveRoute(k, r.from.split(',').map(Number)); r.at -= 3 * 60000; const stale = !liveRoute(k, r.from.split(',').map(Number));
     return (r.exact === false && !kept && fresh && stale) || JSON.stringify({ exact: r.exact, kept, fresh, stale }); }, k); });
 
+
+test('ночь по шагам (демо): в 0:45 до входа успеть — метро есть; в 0:50 вход позже 1:00 — «закроется раньше»; в 3:00 — «ночью не ходит»', async p => p.evaluate(() => {
+  openPlace('baum'); state.timeMode = 'depart';
+  const at = t => { state.depart = 1440 + t; SYNC_KEY = null; syncCtx(); const o = OPTIONS.metro; return o.closed ? (o.closedInfo || {}).word : 'открыто'; };
+  const r = [at(45), at(50), at(180)]; return (r[0] === 'открыто' && r[1] === 'закроется раньше' && r[2] === 'ночью не ходит') || r.join(' / '); }));
+test('ночь по шагам (живой маршрут): пересадка после 1:00 — метро не «надёжно», а «пересадка закроется»; все пересадки до 1:00 — метро есть', async p => {
+  const k = await liveSetup(p, 'Милашенкова 4А');
+  return p.evaluate(k => { const key = Object.keys(OPTIONS).find(x => OPTIONS[x].legs && OPTIONS[x].legs.some(l => l.model === 'transfer'));
+    if(!key) return 'нет варианта с пересадкой: ' + Object.keys(OPTIONS).join(',');
+    state.timeMode = 'depart';
+    const at = t => { state.depart = 1440 + t; SYNC_KEY = null; syncCtx(); const o = OPTIONS[key]; let x = t - 0, tr = null, last = null; for(const l of o.legs){ if(l.model === 'transfer'){ if(tr == null) tr = x; last = x; } x += +l.hi || 0; }
+      return { word: o.closed ? o.closedInfo.word : 'открыто', tr: Math.round(tr), last: Math.round(last), sub: o.closed ? o.closedInfo.sub : '' }; };
+    // выезд, при котором первая пересадка — около 1:10, и на 25 мин раньше
+    const probe = at(0), lead = probe.tr, late = at(70 - lead), early = at(50 - probe.last);   // поздно: первая пересадка ~1:10; рано: последняя ~0:50
+    return (late.word === 'пересадка закроется' && /около 1:/.test(late.sub) && early.word === 'открыто') || JSON.stringify({ lead, late, early }); }, k); });
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   let fail = 0;
