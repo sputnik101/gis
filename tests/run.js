@@ -1202,6 +1202,22 @@ test('журнал недели: «самое позднее», цель и «в
     && /Итоги недели/.test(list) && /\(до \d+\)/.test(list) && copied === txt;
   return ok || JSON.stringify({ a: [a.mid, a.p95, a.goal, a.in95, a.onGoal, a.until, a.leftLate, a.end], b: [b.fact, b.p95, b.in95, b.onGoal, b.end], txt, copied: copied.length }); }));
 
+
+test('сохранённая прогулка с кавычками в имени не выключает маршруты: имя чистится, остальное работает', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  await stubGeo(p, 37.6384, 55.7652); await p.evaluate(() => { window.fetch = async () => { throw new Error('нет сети'); }; });
+  return p.evaluate(async () => { const o = [37.6384, 55.7652];
+    localStorage.setItem('gis.favwalks', JSON.stringify([{ id:'b1', name:'Кольцо «у "Пруда"» <b>', start:o, coords:[o, destPt(o, 600, 200), o], m:2000, min:20, via:'', turns:[], pois:[] },
+      { id:'b2', name:'Мой круг', start:o, coords:[o, destPt(o, 500, 90), o], m:1800, min:20, via:'', turns:[], pois:[] }])); loadWalks();
+    walkNearby(); for(let i = 0; i < 100 && (state.locating || LIVE.loopsPending || !LIVE.loops); i++) await new Promise(r => setTimeout(r, 50));
+    const keys = walkKeys(), live = MODULES.find(m => m.id === 'live'), name = FAVW[0].name;
+    return (!live.__broken && keys.includes('fav_b1') && keys.includes('fav_b2') && !/["<>]/.test(name)) || JSON.stringify({ broken: live.__broken, keys, name }); }); });
+test('поиск без связи: станции метро — свои, находятся; честная подсказка', async p => p.evaluate(async () => {
+  const f0 = window.fetch; window.fetch = async u => { if(String(u).includes('nominatim')) throw new Error('нет сети'); return f0(u); };
+  go('find'); state.q = 'Электрозаводская'; doFind.last = 0; await doFind(); window.fetch = f0;
+  const names = (state.found || []).map(x => x.name).join('; ');
+  return (/Электрозаводская/.test(names) && /нет связи/.test(state.findErr || '')) || JSON.stringify({ names, err: state.findErr }); }));
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   let fail = 0;
