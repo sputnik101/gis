@@ -69,9 +69,9 @@ test('ночью метро «закрыто», лучший способ — д
   openPlace('baum'); go('compare'); state.timeMode='arrive'; state.arrive=1440+180; render();
   const t = document.body.innerText; return (t.includes('закрыто') && bestOption(goKeys()) !== 'metro') || 'best ' + bestOption(goKeys());
 }));
-test('прогноз метро к 9:00 не изменился (33 мин, выйди до 8:23)', async p => p.evaluate(() => {
+test('прогноз метро к 9:00: 33 мин, выйди до 8:21 (самое позднее не меньше обычного × 1,1 + 2 мин)', async p => p.evaluate(() => {
   openPlace('baum'); go('compare'); state.timeMode='arrive'; state.arrive=540; render();
-  const f = forecast('metro'), v = verdict('metro'); return (f.mid === 33 && fmt(v.L) === '8:23') || `${f.mid} / ${fmt(v.L)}`;
+  const f = forecast('metro'), v = verdict('metro'); return (f.mid === 33 && fmt(v.L) === '8:21') || `${f.mid} / ${fmt(v.L)}`;
 }));
 test('шаблон с выключенным способом не ломает главный экран', async p => p.evaluate(() => {
   resetDemo(); state.templates.push({ name:'Работа', dest:'baum', arrive:540, mode:'metro' }); setMod('metro'); restart();
@@ -499,21 +499,21 @@ test('сохранение: у «Работы» сразу пн–пт, у «С�
 }); });
 test('«Пора выходить»: за 3 мин — «Через 3 мин выходить», «Маршрут» открывает маршрут метро', async p => { await p.evaluate('window.saveWork = ' + saveWork);
   await p.evaluate(() => { saveWork(); state.saveName = 'Работа'; saveTemplate(); saveReverse(false); restart(); });
-  await p.evaluate(() => { setDemoNow(8*60+20, 2); restart(); }); await p.waitForTimeout(650);
+  await p.evaluate(() => { setDemoNow(8*60+18, 2); restart(); }); await p.waitForTimeout(650);
   const t = await p.evaluate(() => (document.querySelector('.homecard') || {}).innerText || '');
   await p.locator('.homecard .mlink').click(); await p.waitForTimeout(650);
   const r = await p.evaluate(() => state.view === 'route' && state.sel === 'metro');
-  return (/Через\s3\sмин выходить/.test(t) && /выйди до 8:23/.test(t) && r) || JSON.stringify({ t, r });
+  return (/Через\s3\sмин выходить/.test(t) && /выйди до 8:21/.test(t) && r) || JSON.stringify({ t, r });
 });
-test('«Пора выходить»: в 8:23 — «Пора выходить», в 8:00 при 10 мин — нет, при 25 мин — есть; в субботу — нет, у шаблона «пн»', async p => { await p.evaluate('window.saveWork = ' + saveWork);
+test('«Пора выходить»: в 8:21 — «Пора выходить», в 8:00 при 10 мин — нет, при 25 мин — есть; в субботу — нет, у шаблона «пн»', async p => { await p.evaluate('window.saveWork = ' + saveWork);
   await p.evaluate(() => { saveWork(); state.saveName = 'Работа'; saveTemplate(); saveReverse(false); });
   return p.evaluate(() => {
     const card = () => (document.querySelector('.homecard') || {}).innerText || '';
-    setDemoNow(8*60+23, 2); restart(); const now = card();
+    setDemoNow(8*60+21, 2); restart(); const now = card();
     setDemoNow(8*60, 2); restart(); const early = card();
     go('modules'); openModSet('leave'); navLock = 0; [...document.querySelectorAll('.chip')].find(b => b.textContent.replace(/\s/g, ' ') === '25 мин').click(); restart(); const early25 = card();
     setDemoNow(8*60+20, 5); restart(); const sat = card(); const right = document.querySelector('.lrow .r').innerText;
-    return (/^Пора выходить\n/.test(now) && !/впритык/.test(now) && !early && /Через\s23\sмин/.test(early25) && !sat && /пн/.test(right)) || JSON.stringify({ now, early, early25, sat, right });
+    return (/^Пора выходить\n/.test(now) && !/впритык/.test(now) && !early && /Через\s21\sмин/.test(early25) && !sat && /пн/.test(right)) || JSON.stringify({ now, early, early25, sat, right });
   });
 });
 test('«Пора выходить» выключен — плашки нет; шаблоны и дни переживают перезагрузку', async p => { await p.evaluate('window.saveWork = ' + saveWork);
@@ -1127,6 +1127,13 @@ test('ночь по шагам (живой маршрут): пересадка �
     // выезд, при котором первая пересадка — около 1:10, и на 25 мин раньше
     const probe = at(0), lead = probe.tr, late = at(70 - lead), early = at(50 - probe.last);   // поздно: первая пересадка ~1:10; рано: последняя ~0:50
     return (late.word === 'пересадка закроется' && /около 1:/.test(late.sub) && early.word === 'открыто') || JSON.stringify({ lead, late, early }); }, k); });
+
+
+test('«Выйти в»: «надёжно» различает — пешком надёжно, метро с ожиданием «бывает дольше»; самое позднее ≥ обычно × 1,1 + 2', async p => p.evaluate(() => {
+  openPlace('baum'); state.timeMode = 'depart'; state.depart = 780; SYNC_KEY = null; syncCtx();
+  const w = verdict('walk').word, m = verdict('metro').word, f = forecast('metro'), fw = forecast('walk');
+  const floorOk = [f, fw].every(x => x.p95 >= Math.ceil(x.mid * 1.1 + 2));
+  return (w === 'надёжно' && m === 'бывает дольше' && floorOk) || JSON.stringify({ w, m, f: [f.mid, f.p95, f.p95raw], fw: [fw.mid, fw.p95, fw.p95raw] }); }));
 
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });

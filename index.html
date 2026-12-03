@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.8', APP_DATE = '03.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.9', APP_DATE = '03.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1256,6 +1256,7 @@ const triQ = (u, lo, hi) => { const c = 0.35; return u < c ? lo + Math.sqrt(u*c)
 const legK = l => legFactor(l);   // модули (погода и др.) меняют время шага
 var FC = {};
 function forecast(k){ syncCtx(); return simulate(k); }
+const P95_K = 1.1, P95_ADD = 2;
 function simulate(k){
   if(FC[k]) return FC[k];
   const o = OPTIONS[k], r = rng(k.length*7919 + k.charCodeAt(0)), N = 4000, s = new Float64Array(N);
@@ -1276,7 +1277,10 @@ function simulate(k){
   let rest = mid - legMins.reduce((a,b)=>a+b,0);
   const order = base.map((b,i)=>i).sort((a,b)=>base[b]-base[a]);
   for(let i=0; rest>0; i=(i+1)%order.length){ legMins[order[i]]++; rest--; }
-  return FC[k] = { mid, p95: Math.ceil(q(0.95)), legMins,
+  // «самое позднее» — не меньше «обычно × 1,1 + 2 мин»: модель задержек пока узкая (+3…8 мин), а обещание — «в 19 поездках из 20».
+  // Модель настроим по журналу недели наблюдения; до тех пор — нижняя граница. p95raw — как считает модель, для слова «надёжно».
+  const p95raw = Math.ceil(q(0.95)), p95 = Math.max(p95raw, Math.ceil(mid * P95_K + P95_ADD));
+  return FC[k] = { mid, p95, p95raw, legMins,
     chance: budget => { let lo=0, hi=N; while(lo<hi){ const m=(lo+hi)>>1; if(s[m]<=budget) lo=m+1; else hi=m; } return lo/N; } };
 }
 const legMin = (k, i) => forecast(k).legMins[i];
@@ -1293,13 +1297,13 @@ const dep = () => state.timeMode==='depart' || state.mode!=='hurry' ? state.depa
 const latest = k => state.arrive - forecast(k).p95;
 /* Итог — по вероятности успеть (одинаково для всех видов транспорта):
    ≥ 95% надёжно · 50–95% есть риск · 10–50% скорее опоздаешь · < 10% не успеешь.
-   Режим «Выйти в»: по относительному разбросу (самое позднее − обычное) / обычное. */
+   Режим «Выйти в»: по разбросу модели (самое позднее по модели − обычное) / обычное: ≤ 8% надёжно, ≤ 30% бывает дольше. */
 function verdict(k){
   const o = OPTIONS[k], f = forecast(k);
   if(o.closed) return { cls:'', word:(o.closedInfo||{}).word || 'сейчас не работает', closed:true, plan:'now' };
   if(!arriveMode() || o.noTarget){
-    const rel = (f.p95 - f.mid) / f.mid;
-    return rel <= 0.15 ? { cls:'g', word:'надёжно' } : rel <= 0.30 ? { cls:'a', word: o.varyWord || 'бывает дольше' } : { cls:'r', word:'непредсказуемо' };
+    const rel = (f.p95raw - f.mid) / f.mid;   /* разброс самой модели (без нижней границы): пешком ~4–5 %, метро с ожиданием поезда ~9–13 % */
+    return rel <= 0.08 ? { cls:'g', word:'надёжно' } : rel <= 0.30 ? { cls:'a', word: o.varyWord || 'бывает дольше' } : { cls:'r', word:'непредсказуемо' };
   }
   const L = latest(k);
   if(L >= NOW + 1) return { cls:'g', word:'надёжно', plan:'until', L, spare: L - NOW };          // есть время собраться
