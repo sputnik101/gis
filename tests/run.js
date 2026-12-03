@@ -845,7 +845,7 @@ test('журнал поездок: настоящая поездка запис�
   const r = await p.evaluate(() => { restart(); const home = document.body.innerText; go('trips'); const list = document.body.innerText;
     return { home, list, wk: paceMod().data().walkK, n: TRIPS.length, saved: JSON.parse(localStorage.getItem('gis.trips')).length }; });
   const ok = /Прогноз — \d+\sмин, вышло \d+\sмин/.test(a.done) && /Мои поездки/.test(home1) && /Поездок: 1/.test(home1) && !/с трёх прогноз/.test(home1)
-    && r.n === 3 && r.saved === 3 && /на 20% дольше/.test(r.home) && /прогноз \d+, вышло \d+\sмин/.test(r.list) && r.wk === 1 && !/подстраивается/.test(r.home);   /* неделя наблюдения: темп сам не подстраивается */
+    && r.n === 3 && r.saved === 3 && /на 20% дольше/.test(r.home) && /прогноз \d+( \(до \d+\))?, вышло \d+\sмин/.test(r.list) && r.wk === 1 && !/подстраивается/.test(r.home);   /* неделя наблюдения: темп сам не подстраивается */
   return ok || JSON.stringify({ done: a.done.slice(0, 300), home1: home1.slice(0, 300), r: Object.assign(r, { home: r.home.slice(0, 400), list: r.list.slice(0, 500) }) }); });
 
 test('живая прогулка ведётся по GPS (не демо-проигрыш) и не «кончается» у старта кольца', async p => {
@@ -1184,6 +1184,23 @@ test('«Ты не у начала маршрута» — карточка над
     const c = document.querySelector('.offer.tblock'), st = document.querySelector('.steps');
     const above = c && st && (c.compareDocumentPosition(st) & Node.DOCUMENT_POSITION_FOLLOWING), rc = c && c.getBoundingClientRect(), vis = rc && rc.top >= 0 && rc.top < innerHeight;
     return (c && /не у начала/.test(c.innerText) && above && vis) || JSON.stringify({ has: !!c, above: !!above, top: rc && rc.top, h: innerHeight }); }, k); });
+
+
+test('журнал недели: «самое позднее», цель и «выйди до» записываются; «Итоги недели» считают, кто уложился; старые записи не мешают', async p => p.evaluate(async () => {
+  resetDemo(); TRIPS = []; saveTrips(); setDemoNow(8*60, 2);
+  const one = async k => { restart(); openPlace('baum'); go('compare'); state.timeMode = 'arrive'; state.arrive = 540; render(); pick('metro'); await startTrip(true);
+    const L = trip.legs; trip.real = true; let t = 0; trip.legAt = L.map(m => { const s = t; t += m * k; return s; }); trip.legFix = L.map(() => 5);
+    trip.t0 = Date.now() - t * 60000; finish(); return TRIPS[TRIPS.length - 1]; };
+  const a = await one(1.0), b = await one(1.4);
+  TRIPS.unshift({ at: Date.now() - 2 * 864e5, start: 600, to: 'Старое место', from: 'Дом', mode: 'Метро', plan: 30, fact: 31, legs: [], wk: 1 }); saveTrips();
+  const txt = weekText(); let copied = ''; const sh = navigator.share; try{ navigator.share = undefined; }catch(e){}
+  Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{ writeText: async x => { copied = x; } } });
+  go('trips'); const list = document.body.innerText; await shareWeek();
+  const ok = a.p95 >= a.mid && a.goal === 540 && a.tm === 'arrive' && a.in95 === true && a.onGoal === true && typeof a.until === 'number' && typeof a.leftLate === 'number'
+    && b.in95 === false && b.onGoal === false
+    && /Поездок с ведением: 3/.test(txt) && /Уложились в «самое позднее»: 1 из 2/.test(txt) && /Успел к цели «Прибыть к»: 1 из 2/.test(txt) && /По шагам/.test(txt) && /пешком/.test(txt) && /Старое место/.test(txt) && /дольше «самого позднего»/.test(txt)
+    && /Итоги недели/.test(list) && /\(до \d+\)/.test(list) && copied === txt;
+  return ok || JSON.stringify({ a: [a.mid, a.p95, a.goal, a.in95, a.onGoal, a.until, a.leftLate, a.end], b: [b.fact, b.p95, b.in95, b.onGoal, b.end], txt, copied: copied.length }); }));
 
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
