@@ -1135,6 +1135,56 @@ test('«Выйти в»: «надёжно» различает — пешком 
   const floorOk = [f, fw].every(x => x.p95 >= Math.ceil(x.mid * 1.1 + 2));
   return (w === 'надёжно' && m === 'бывает дольше' && floorOk) || JSON.stringify({ w, m, f: [f.mid, f.p95, f.p95raw], fw: [fw.mid, fw.p95, fw.p95raw] }); }));
 
+
+test('«Пора выходить»: после времени прибытия и когда уже не успеть — карточки нет (а не «впритык» весь день); в сохранении нет «напомню»', async p => { await p.evaluate('window.saveWork = ' + saveWork);
+  await p.evaluate(() => { saveWork(); state.saveDays = [0, 1, 2, 3, 4]; render(); });
+  const saveTxt = await p.evaluate(() => document.body.innerText);
+  await p.evaluate(() => { state.saveName = 'Работа'; saveTemplate(); saveReverse(false); });
+  return p.evaluate(({ saveTxt }) => { const card = () => (document.querySelector('.homecard') || {}).innerText || '';
+    setDemoNow(9*60+30, 2); restart(); const after = card();
+    setDemoNow(13*60, 2); restart(); const noon = card();
+    setDemoNow(8*60+58, 2); restart(); const never = card();
+    setDemoNow(8*60+21, 2); restart(); const now = card();
+    return (!after && !noon && !never && /Пора выходить/.test(now) && !/напомню/i.test(saveTxt) && /на главном будет видно/.test(saveTxt)) || JSON.stringify({ after, noon, never, now, s: saveTxt.match(/В эти дни[^\n]*/) }); }, { saveTxt }); });
+test('«Сейчас» остаётся «сейчас»: экран времени открыт 7 минут назад — выезд сейчас, а не завтра', async p => p.evaluate(() => {
+  setDemoNow(20*60, 2); openPlace('baum'); go('compare'); state.timeMode = 'depart'; state.depart = NOW; go('time');
+  NOW = 20*60 + 7; render();   // часы ушли вперёд, пока открыт экран времени
+  const chip = [...document.querySelectorAll('.chip')].find(b => b.textContent.trim() === 'Сейчас'); const lbl = chip ? 'Сейчас' : [...document.querySelectorAll('.chips .chip')].map(b => b.textContent.trim()).join(',');
+  chipTime(depChips()[0]); applyTime(); const a = state.depart;
+  go('time'); NOW = 20*60 + 12; applyTime(); const b = state.depart;   // и без нажатия на чип: черновик со старым «сейчас»
+  const t = document.body.innerText;
+  return (lbl === 'Сейчас' && a === 20*60 + 7 && b === 20*60 + 12 && !/завтра/.test(t)) || JSON.stringify({ lbl, a, b }); }));
+test('«Пошли», когда человек стоит: слежение молчит больше 30 с — точку берём напрямую, ведение начинается', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const sl = ms => new Promise(r => setTimeout(r, ms));
+    setFrom(homeFrom()); for(let i = 0; i < 80 && !liveRoute(k); i++) await sl(50); state.sel = 'livewalk'; go('route'); await showRoute('livewalk');
+    window.__geo = routeLegs[0].c[0]; geoStart(); await sl(400); window.__nofix = true; GEO.at = Date.now() - 45000;   // стоит: слежение молчит 45 с
+    await startTrip(); await sl(300); const r = { on: trip.on, real: trip.real, block: state.tripBlock && state.tripBlock.kind }; stopTrip();
+    return (r.on && r.real && !r.block) || JSON.stringify(r); }, k); });
+test('«Назад», пока «Ищу, где ты…»: ведение не начинается; Escape тоже отменяет', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const sl = ms => new Promise(r => setTimeout(r, ms));
+    setFrom(homeFrom()); for(let i = 0; i < 80 && !liveRoute(k); i++) await sl(50);
+    const run = async how => { state.sel = 'livewalk'; go('route'); await showRoute('livewalk'); geoStop(); GEO.pos = null; window.__geo = routeLegs[0].c[0];
+      const slow = navigator.geolocation.watchPosition; navigator.geolocation.watchPosition = ok => { const id = setTimeout(() => ok({ coords:{ longitude: __geo[0], latitude: __geo[1], accuracy:10 } }), 1200); return id; };
+      const pr = startTrip(); await sl(300); const btn = (document.getElementById('goBtn') || {}).textContent;
+      if(how === 'back') back(); else document.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape' }));
+      await pr; await sl(1500); navigator.geolocation.watchPosition = slow; geoStop();
+      const r = { btn, on: trip.on, guide: document.getElementById('guide').classList.contains('on'), view: state.view }; if(trip.on) stopTrip(); return r; };
+    const a = await run('back'), b = await run('esc');
+    return (/Ищу, где ты/.test(a.btn) && !a.on && !a.guide && !b.on && !b.guide) || JSON.stringify({ a, b }); }, k); });
+test('«Ты не у начала маршрута» — карточка над шагами и на виду', async p => {
+  await p.goto(p.url().replace('?demo', '')); await p.waitForTimeout(600);
+  const k = await liveSetup(p, 'Милашенкова 4А'); await stubGeo(p, 37.8126, 55.8084);
+  return p.evaluate(async k => { const sl = ms => new Promise(r => setTimeout(r, ms));
+    setFrom(homeFrom()); for(let i = 0; i < 80 && !liveRoute(k); i++) await sl(50); state.sel = 'livewalk'; go('route'); await showRoute('livewalk');
+    window.__geo = destPt(routeLegs[0].c[0], 900, 0); await startTrip(); await sl(400);
+    const c = document.querySelector('.offer.tblock'), st = document.querySelector('.steps');
+    const above = c && st && (c.compareDocumentPosition(st) & Node.DOCUMENT_POSITION_FOLLOWING), rc = c && c.getBoundingClientRect(), vis = rc && rc.top >= 0 && rc.top < innerHeight;
+    return (c && /не у начала/.test(c.innerText) && above && vis) || JSON.stringify({ has: !!c, above: !!above, top: rc && rc.top, h: innerHeight }); }, k); });
+
 (async () => {
   const b = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
   let fail = 0;

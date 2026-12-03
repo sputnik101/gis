@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.9', APP_DATE = '03.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.10', APP_DATE = '03.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -735,7 +735,7 @@ registerModule({
     if(left <= 0) return [{ icon:'Колокол', title:'Пора выходить', text: n.name + ': ' + n.modeName.toLowerCase() + ', выйди до ' + fmt(n.L) + why, go:true, warn:true }];
     return [{ icon:'Колокол', title:'Через ' + left + ' мин выходить', text: n.name + ': ' + n.modeName.toLowerCase() + ', выйди до ' + fmt(n.L) + why, go:true }]; },
   settings(){ const lead = this.lead();
-    return { rows:[['Напоминать за', lead + ' мин']], pick:{ title:'За сколько минут', options:[10,15,20,25,30].map(m => ({ id:String(m), label:m + ' мин' })), sel:String(lead) },
+    return { rows:[['Показывать за', lead + ' мин']], pick:{ title:'За сколько минут', options:[10,15,20,25,30].map(m => ({ id:String(m), label:m + ' мин' })), sel:String(lead) },
       note:'Только в дни, выбранные у маршрута, и только для маршрутов со временем прибытия. Если что-то влияет на путь (дождь, пробки), скажу об этом.' }; },
   onPick(id){ this.store.set({ lead: +id }); }
 });
@@ -832,7 +832,11 @@ function geoStop(){ if(GEO.watch != null && navigator.geolocation){ navigator.ge
 function geoOnce(ms = 10000, fresh = 30000){ GEO.used = Date.now();
   if(GEO.pos && GEO.watch != null && Date.now() - GEO.at < fresh) return Promise.resolve(GEO.pos);   // точка уже есть — браузер не трогаем
   return new Promise((res, rej) => { if(!navigator.geolocation) return rej(new Error('нет геолокации'));
+    const silent = GEO.watch != null && !!GEO.pos;   // слежение уже идёт (разрешение есть), но молчит
     const w = { ok:res, err:rej }; GEO.waiters.push(w); geoStart();
+    // человек стоит — слежение молчит (новая точка только при движении): просим точку напрямую, годится и минутной давности
+    if(silent) navigator.geolocation.getCurrentPosition(p => { geoFix(p); const i = GEO.waiters.indexOf(w); if(i >= 0){ GEO.waiters.splice(i, 1); res(GEO.pos); } }, () => {},
+      { enableHighAccuracy:true, maximumAge:60000, timeout: ms });
     setTimeout(() => { const i = GEO.waiters.indexOf(w); if(i >= 0){ GEO.waiters.splice(i, 1); rej(new Error('нет ответа')); } }, ms); }); }
 function geoWatch(on){ if(on) geoStart(); }   // в пути — то же слежение; после поездки не выключаем, чтобы не спрашивать заново
 // приложение свёрнуто — слежение выключаем (батарея); долго без дела и не в пути — тоже
@@ -1324,7 +1328,9 @@ function bestOption(keys){
 /* ================= ЭКРАНЫ ================= */
 const body = document.getElementById('body');
 const V = {};
-const ARR_CHIPS = [8*60+30, 9*60, 9*60+30, 10*60], DEP_CHIPS = [NOW, 8*60+30, 8*60+45, 9*60];
+const ARR_CHIPS = [8*60+30, 9*60, 9*60+30, 10*60], depChips = () => [NOW, 8*60+30, 8*60+45, 9*60];   /* «Сейчас» — каждый раз текущее время, а не время загрузки */
+// выход «только что» (до 15 мин назад) — это «сейчас», а не завтра: экран времени мог открыться пару минут назад
+const nowish = t => t <= NOW && NOW - t <= 15 ? NOW : t;
 function timeBtn(){
   const arr = arriveMode();
   const label = arr ? 'Прибыть к ' + fmtD(state.arrive) : (state.depart===NOW ? (state.mode==='walk' ? 'Выйти сейчас' : 'Выехать сейчас') : 'Выехать в ' + fmtD(state.depart));
@@ -1380,7 +1386,8 @@ function openRecent(i){ const r = state.recents[i]; if(!r) return; openPlace(r.t
 // Ближайший маршрут на сегодня (по шаблонам со временем прибытия) — для модулей главного экрана (homeCards)
 function nextTrip(){ let best = null;
   state.templates.forEach((t, i) => { if(t.reverse || t.arrive == null || !tplToday(t)) return;
-    const pl = tplPlan(t); if(!pl || pl.v.closed) return;
+    if(NOW >= t.arrive) return;   /* время прибытия уже прошло — эта поездка не сегодня, «впритык» весь день не висит */
+    const pl = tplPlan(t); if(!pl || pl.v.closed || pl.v.never) return;   // уже не успеть — не зовём выходить
     const L = pl.v.plan === 'until' ? pl.v.L : NOW;
     if(L < NOW - 5) return;
     if(!best || L < best.L) best = { i, name: t.name, place: PLACES[t.dest].name, mode: t.mode, modeName: pl.name, verb: pl.verb, L, arrive: t.arrive, late: pl.v.plan !== 'until' && pl.v.cls !== 'g', why: pl.why }; });
@@ -1563,7 +1570,7 @@ V.time = () => {
    ${state.mode!=='hurry' ? '' : `<div class="seg sm" role="group" aria-label="Что выбираем" style="margin-top:12px">
       <button aria-pressed="${arr}" class="${arr?'on':''}" onclick="setTimeMode('arrive')">Прибыть к</button>
       <button aria-pressed="${!arr}" class="${!arr?'on':''}" onclick="setTimeMode('depart')">Выйти в</button></div>`}
-   <div class="chips" style="margin-top:8px">${(arr ? ARR_CHIPS : DEP_CHIPS).map(t=>`<button class="chip press ${t===cur?'on':''}" aria-pressed="${t===cur}" data-t="${t}" onclick="chipTime(${t})">${!arr && t===NOW ? 'Сейчас' : fmt(t)}</button>`).join('')}</div>
+   <div class="chips" style="margin-top:8px">${(arr ? ARR_CHIPS : depChips()).map(t=>`<button class="chip press ${t===cur?'on':''}" aria-pressed="${t===cur}" data-t="${t}" onclick="chipTime(${t})">${!arr && t===NOW ? 'Сейчас' : fmt(t)}</button>`).join('')}</div>
    <div class="wheel" role="group" aria-label="Время">
      <div class="col" id="wh" tabindex="0" role="spinbutton" aria-label="Часы" aria-valuemin="0" aria-valuemax="23">${H.map(h=>`<div class="it" aria-hidden="true">${h}</div>`).join('')}</div>
      <div class="colon" aria-hidden="true">:</div>
@@ -1610,11 +1617,11 @@ function setupWheel(){
       const ci = Math.max(0, Math.min(n-1, i)); syncTime(normDay(col===wh ? ci*60 + colIdx(wm)*5 : colIdx(wh)*60 + ci*5)); });
   }
 }
-function chipTime(t){ const wh = document.getElementById('wh'), wm = document.getElementById('wm'); const tod = t % DAY;
-  setCol(wh, Math.floor(tod/60), true); setCol(wm, Math.round((tod%60)/5), true); syncTime(normDay(t)); }   // вечером «к 9:00» — это завтра
+function chipTime(t){ if(!(state.draft && state.draft.mode === 'arrive')) t = nowish(t); const wh = document.getElementById('wh'), wm = document.getElementById('wm'); const tod = t % DAY;
+  setCol(wh, Math.floor(tod/60), true); setCol(wm, Math.round((tod%60)/5), true); syncTime(t === NOW ? NOW : normDay(t)); }   // вечером «к 9:00» — это завтра
 function applyTime(){
   const dr = state.draft, t = dr.t;
-  state.timeMode = dr.mode; if(dr.mode==='arrive') state.arrive = normDay(t); else state.depart = t === NOW ? NOW : normDay(t);
+  state.timeMode = dr.mode; if(dr.mode==='arrive') state.arrive = normDay(t); else { const tn = nowish(t); state.depart = tn === NOW ? NOW : normDay(tn); }
   back(); say((dr.mode==='arrive' ? 'Прибыть к ' : 'Выйти в ') + fmtD(t));
   setTimeout(()=>{ const b = document.querySelector('.tripbar .when'); if(b) b.focus({preventScroll:true}); }, 0);
 }
@@ -1655,8 +1662,8 @@ V.route = () => {
                     : `<button class="btn w press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">Всё равно выйти сейчас</button>`)
     : `<button class="btn ${arr && v.never ? 'w' : 'p'} press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">${esc(cta)}</button>`;
   return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><div class="m">Маршрут с ориентирами</div></div>
-    ${tplFromRow()}${head}${favWalkRow()}${!o.noTarget && state.dest && !isSaved() && !v.closed ? `<div><button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button></div>` : ''}${v.closed ? closedAlt(k) : `<div class="steps">${steps}</div>${pois}`}
-    ${v.closed ? '' : `${tripBlockCard()}<div class="gobar">${goBtn}</div>`}`;
+    ${tplFromRow()}${head}${favWalkRow()}${!o.noTarget && state.dest && !isSaved() && !v.closed ? `<div><button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button></div>` : ''}${v.closed ? closedAlt(k) : `${tripBlockCard()}<div class="steps">${steps}</div>${pois}`}
+    ${v.closed ? '' : `<div class="gobar">${goBtn}</div>`}`;   /* карточка «не у начала / нет геопозиции» — над шагами, чтобы её было видно */
 };
 // Способ сейчас не работает — сразу предложить работающие
 function closedAlt(k){ const alt = (state.mode==='walk' ? walkKeys() : goKeys()).filter(x => x !== k && !verdict(x).closed);
@@ -1740,7 +1747,7 @@ V.save = () => {
      <button class="chip press ${nm && !['Работа','Учёба','Спорт'].includes(nm)?'sel':''}" aria-pressed="${!!nm && !['Работа','Учёба','Спорт'].includes(nm)}" onclick="askName()">${nm && !['Работа','Учёба','Спорт'].includes(nm) ? esc(nm) : 'Своё…'}</button></div>
    <div class="sec">По каким дням</div>
    <div class="chips days" style="flex-wrap:wrap">${DAYS.map((d, i) => `<button class="chip press ${saveDays().includes(i)?'sel':''}" aria-pressed="${saveDays().includes(i)}" aria-label="${['понедельник','вторник','среда','четверг','пятница','суббота','воскресенье'][i]}" onclick="toggleDay(${i})">${d}</button>`).join('')}</div>
-   <div class="m" style="margin:-4px 0 12px">${saveDays().length ? (arr ? 'В эти дни напомню, когда выходить' : 'В эти дни маршрут будет под рукой') : 'Не выбрано — в любой день, без напоминаний'}</div>
+   <div class="m" style="margin:-4px 0 12px">${saveDays().length ? (arr ? 'В эти дни на главном будет видно, когда выходить' : 'В эти дни маршрут будет под рукой') : 'Не выбрано — в любой день, без напоминаний'}</div>
    <div class="card" style="cursor:default">
      <div class="row" style="justify-content:space-between"><span class="m">Время</span><b>${arr ? 'прибыть к ' + fmt(state.arrive) : 'без времени'}</b></div>
      <div class="row" style="justify-content:space-between;margin-top:8px"><span class="m">Способ</span><b>${esc(OPTIONS[state.sel].name)}</b></div>
@@ -1859,11 +1866,12 @@ function pressWatch(){ const el = map.getCanvasContainer(); let t = null, s0 = n
   for(const ev of ['pointerup', 'pointercancel']) el.addEventListener(ev, () => { clearTimeout(t); t = null; });
   el.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(t); t = null; if(can()) pickAt(e.clientX, e.clientY); }); }
 /* Живой маршрут не проигрываем «как демо»: не у начала — «Посчитать от тебя?», нет геопозиции — что сделать */
-function tripBlocked(kind, p){ trip.on = false; state.tripBlock = { kind, p }; render(); snap('half'); }
+function tripBlocked(kind, p){ trip.on = false; trip.starting = false; state.tripBlock = { kind, p }; render(); snap('half');
+  requestAnimationFrame(() => { const c = document.querySelector('.offer.tblock'); if(c){ c.scrollIntoView({ block:'nearest' }); const t = c.querySelector('.t'); if(t){ t.tabIndex = -1; t.focus({ preventScroll:true }); } } }); }   // карточка — на виду, а не внизу листа
 function tripBlockCard(){ const b = state.tripBlock; if(!b) return '';
-  if(b.kind === 'far') return `<div class="offer"><div class="t">Ты не у начала маршрута</div><div class="m" style="margin:4px 0 12px">Посчитать маршрут от того места, где ты сейчас, и начать?</div>
+  if(b.kind === 'far') return `<div class="offer tblock"><div class="t">Ты не у начала маршрута</div><div class="m" style="margin:4px 0 12px">Посчитать маршрут от того места, где ты сейчас, и начать?</div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="chip on press" onclick="tripFromMe()">${ic('Навигатор', 16)} От меня</button><button class="chip press" onclick="state.tripBlock=null;render()">Отмена</button></div></div>`;
-  return `<div class="offer"><div class="t">Без геопозиции вести не получится</div><div class="m" style="margin:4px 0 12px">${GEO.denied
+  return `<div class="offer tblock"><div class="t">Без геопозиции вести не получится</div><div class="m" style="margin:4px 0 12px">${GEO.denied
       ? 'Доступ к геопозиции для этого сайта запрещён. Разреши его: значок замка слева от адреса → разрешения для сайта → местоположение.'
       : 'Не получилось определить, где ты. Проверь, что геопозиция включена на устройстве.'}</div>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="chip on press" onclick="state.tripBlock=null;GEO.denied=false;startTrip()">Попробовать ещё раз</button><button class="chip press" onclick="state.tripBlock=null;render()">Отмена</button></div></div>`; }
@@ -1956,7 +1964,8 @@ function snapFor(v){
   else if(v==='mappick') fitSheet();
   else if(v==='route' || v==='done') snap('half');
   else snap('full'); }
-function back(){ const from = state.view; state.tripBlock = null; if(from === 'mappick'){ mpClear(); state.mapPick = null; MP_SEQ++; } state.view = state.history.pop() || 'home';
+let START_SEQ = 0;
+function back(){ const from = state.view; state.tripBlock = null; if(trip.starting){ START_SEQ++; trip.on = false; trip.starting = false; } if(from === 'mappick'){ mpClear(); state.mapPick = null; MP_SEQ++; } state.view = state.history.pop() || 'home';
   if(from==='compare' && state.view!=='compare' && state.mode==='walk'){ state.mode = 'hurry'; }
   if(state.view==='home'){ state.dest = null; state.sel = null; state.from = null; state.tplOpen = null; state.herePin = null; }   // на главном места нет: иначе пропадает «Погулять рядом» и метка «Дом» встаёт у места
   render('back'); snapFor(state.view);
@@ -2269,13 +2278,14 @@ async function startTrip(demo){
   if(trip.on) return;
   // история до поездки: после «Завершить» вернёмся на маршрут с тем же «назад»
   trip.hist = state.view==='confirm' ? state.history.slice(0, -1) : state.history.slice();
-  trip.on = true; state.tripBlock = null;                                      // защита от двойного нажатия
+  trip.on = true; trip.starting = true; state.tripBlock = null; const seq = ++START_SEQ;   // защита от двойного нажатия; «Назад» во время подготовки отменяет старт
   lockNav();
   const btn = document.getElementById('goBtn'); if(btn){ btn.disabled = true; btn.textContent = 'Строю маршрут…'; }
   const k = state.sel, view0 = state.view;          // запоминаем выбор до ожидания: пока строится маршрут, человек мог уйти
   await routeReady;
   if(routeKey !== k) await showRoute(k);
-  if(state.sel !== k || state.view !== view0){ trip.on = false; render(); return; }   // ушёл с экрана — поездку не начинаем (и такси без подтверждения не вызываем)
+  const gone = () => seq !== START_SEQ || state.sel !== k || state.view !== view0;
+  if(gone()){ trip.on = false; trip.starting = false; render(); return; }   // ушёл с экрана — поездку не начинаем (и такси без подтверждения не вызываем)
   let o = JSON.parse(JSON.stringify(OPTIONS[k]));      // поездка идёт на своей копии: выключение модуля её не ломает
   trip.k = k; trip.o = o; state.modAns = {};
   // Живой маршрут и человек у его начала — ведём по настоящей точке и часам; иначе — демонстрация, как раньше
@@ -2296,10 +2306,12 @@ async function startTrip(demo){
         const w = await walkPath(p, s0), l0 = o.legs[0]; l0.coords = w.coords.concat(l0.coords.slice(1)); l0.len = (l0.len || 0) + w.m; l0.label = 'До начала и по кольцу';
         routeLegs[0] = Object.assign({ l:l0 }, prepLeg(l0.coords, l0)); trip.extraMin = w.m / STROLL_MPM; s0 = l0.coords[0];
         if(mapOk) map.getSource('r-walk').setData({ type:'FeatureCollection', features:[{ type:'Feature', geometry:{ type:'LineString', coordinates:l0.coords }, properties:{} }] }); }
+      if(gone()){ trip.on = false; trip.starting = false; render(); return; }   // нажал «Назад», пока искали, где ты
       if(s0 && dist(p, s0) < 300){ trip.real = true; geoWatch(true); }
       else return tripBlocked('far', p); }   // не у начала — предложить посчитать от тебя, а не проигрывать
-    catch(e){ return tripBlocked('nogeo'); }   // без геопозиции не ведём — честно говорим, что сделать
-    if(state.sel !== k){ trip.on = false; render(); return; } }
+    catch(e){ if(gone()){ trip.on = false; trip.starting = false; render(); return; } return tripBlocked('nogeo'); }   // без геопозиции не ведём — честно говорим, что сделать
+    if(gone()){ trip.on = false; trip.starting = false; render(); return; } }
+  trip.starting = false;
   if(!demo && o.startToast) toast(o.startToast);
   document.getElementById('topbar').classList.add('hide'); document.getElementById('topbar').inert = true;
   sheet.inert = true; snap('hidden'); document.getElementById('guide').classList.add('on');
@@ -2611,7 +2623,7 @@ function clockTick(m){ if(m === NOW) return;
   if(trip.on) return; document.getElementById('clock').textContent = fmt(NOW);
   if(['home', 'place', 'compare', 'route'].includes(state.view)) render(); }
 setInterval(() => { if(REAL_CLOCK) clockTick(Math.floor(realNowMin())); }, 15000);
-document.addEventListener('keydown', e => { if(e.key !== 'Escape' || e.defaultPrevented || trip.on) return;
+document.addEventListener('keydown', e => { if(e.key !== 'Escape' || e.defaultPrevented || (trip.on && !trip.starting)) return;
   if(state.view === 'save' && state.justSaved){ state.justSaved = null; back(); return; }
   if(state.history.length && state.view !== 'home') back(); });
 render(); requestAnimationFrame(()=>snapFor(state.view));
