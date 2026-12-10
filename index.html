@@ -293,7 +293,7 @@ function daysText(d){ if(!d || !d.length) return ''; if(d.length === 7) return '
   const s = [...d].sort((a,b) => a-b); if(s.every((x,i) => i === 0 || x === s[i-1] + 1) && s.length > 2) return DAYS[s[0]] + '–' + DAYS[s[s.length-1]];
   return s.map(x => DAYS[x]).join(', '); }
 const tplToday = t => !t.days || !t.days.length || t.days.includes(TODAY);
-const nextDay = t => { for(let i = 1; i <= 7; i++){ const d = (TODAY + i) % 7; if(t.days.includes(d)) return DAYS[d]; } return ''; };
+const nextDay = t => { for(let i = 1; i <= 7; i++){ const d = (TODAY + i) % 7; if((t.days || []).includes(d)) return DAYS[d]; } return ''; };
 const BAKED = {"routes":{"walkToMetro":[[37.8114,55.79272],[37.81138,55.79303],[37.81166,55.79306],[37.81165,55.79331],[37.80094,55.79313],[37.80092,55.79339],[37.8006,55.79338],[37.8006,55.79345],[37.80035,55.79357],[37.79975,55.79357]],"strollWalk":[[37.70422,55.78181],[37.70559,55.78211],[37.7056,55.78222],[37.70296,55.7826],[37.69727,55.78253],[37.69721,55.78233],[37.6969,55.78226],[37.69675,55.78202],[37.6966,55.78135],[37.69515,55.78073],[37.69264,55.77953],[37.68973,55.77765],[37.68437,55.77485],[37.68367,55.77454],[37.68167,55.77394],[37.68035,55.77358],[37.68021,55.77374],[37.67839,55.77322],[37.67742,55.77302],[37.67734,55.77301],[37.67826,55.7732],[37.67849,55.77233],[37.67876,55.77235]],"walkAll":[[37.8114,55.79272],[37.81142,55.7924],[37.81117,55.79212],[37.81044,55.79211],[37.81048,55.79133],[37.79101,55.79099],[37.79094,55.79082],[37.79098,55.79009],[37.78579,55.78997],[37.78576,55.78983],[37.7845,55.78981],[37.78443,55.78975],[37.7841,55.78974],[37.78416,55.78849],[37.78368,55.78819],[37.78334,55.78819],[37.78334,55.78781],[37.78286,55.78777],[37.78286,55.78773],[37.78045,55.78768],[37.78045,55.78773],[37.78014,55.78772],[37.78,55.7877],[37.78001,55.78764],[37.7767,55.78757],[37.77437,55.78745],[37.77197,55.7876],[37.77077,55.78786],[37.77045,55.788],[37.76933,55.78795],[37.76879,55.78775],[37.76711,55.78765],[37.76663,55.78751],[37.7661,55.78753],[37.76573,55.78774],[37.76275,55.78769],[37.76281,55.78826],[37.7626,55.78819],[37.76223,55.78819],[37.76205,55.78825],[37.76071,55.78823],[37.74725,55.78767],[37.74697,55.78786],[37.74593,55.78761],[37.74586,55.78753],[37.74529,55.78733],[37.74278,55.78718],[37.74134,55.78701],[37.73886,55.78689],[37.73887,55.78674],[37.73032,55.78641],[37.7244,55.78603],[37.72228,55.78534],[37.72201,55.78531],[37.72218,55.78378],[37.72207,55.78372],[37.7221,55.78348],[37.7199,55.78339],[37.71976,55.78319],[37.71976,55.7825],[37.71955,55.78244],[37.71855,55.78238],[37.71844,55.78231],[37.71771,55.78238],[37.71657,55.78229],[37.71372,55.78225],[37.71198,55.78186],[37.71157,55.78182],[37.70968,55.78214],[37.70959,55.78196],[37.70544,55.78222],[37.70278,55.78261],[37.69727,55.78253],[37.69721,55.78233],[37.6969,55.78226],[37.69675,55.78202],[37.6966,55.78135],[37.69515,55.78073],[37.69264,55.77953],[37.68981,55.77769],[37.68465,55.77498],[37.68367,55.77454],[37.67856,55.77307],[37.67876,55.77235]],"loop":[[37.8114,55.79272],[37.81142,55.7924],[37.81117,55.79212],[37.81044,55.79211],[37.8105,55.79117],[37.81035,55.79117],[37.81046,55.78921],[37.81026,55.78898],[37.81032,55.78876],[37.81043,55.78878],[37.8115,55.78878],[37.81184,55.78871],[37.81261,55.78881],[37.81369,55.7888],[37.81504,55.78889],[37.81621,55.78887],[37.81657,55.78893],[37.81697,55.78883],[37.81746,55.78889],[37.81787,55.78886],[37.8182,55.78877],[37.81812,55.78863],[37.81844,55.78863],[37.81847,55.78873],[37.81876,55.78871],[37.81883,55.78881],[37.82262,55.78883],[37.8233,55.78889],[37.82361,55.78903],[37.82375,55.7893],[37.82381,55.78996],[37.82364,55.79005],[37.82356,55.79136],[37.82337,55.79136],[37.82335,55.79155],[37.81943,55.7915],[37.81939,55.79218],[37.8195,55.79218],[37.81927,55.79217],[37.81927,55.79224],[37.81417,55.79215],[37.81384,55.79242],[37.81142,55.7924],[37.8114,55.79272]],"toCar":[[37.8114,55.79272],[37.81138,55.79303],[37.81166,55.79306],[37.81165,55.79331],[37.80947,55.79328],[37.80948,55.79288],[37.8092,55.79287],[37.80922,55.79237],[37.80908,55.79237],[37.80909,55.7922]],"carDrive":[[37.80909,55.7922],[37.80908,55.79237],[37.80922,55.79237],[37.8092,55.79287],[37.80948,55.79288],[37.80946,55.79337],[37.81028,55.79339],[37.8103,55.79349],[37.79103,55.79321],[37.78505,55.79307],[37.78281,55.7929],[37.77688,55.79204],[37.76787,55.78934],[37.76671,55.78906],[37.76485,55.78872],[37.76228,55.78839],[37.74754,55.78783],[37.74706,55.78775],[37.74592,55.78735],[37.74525,55.78719],[37.7426,55.787],[37.74279,55.78404],[37.74267,55.78321],[37.74244,55.78319],[37.71892,55.78225],[37.71848,55.78224],[37.71771,55.78233],[37.71672,55.78225],[37.71385,55.7822],[37.71152,55.78172],[37.70964,55.78207],[37.70605,55.7823],[37.70491,55.78244],[37.70299,55.78279],[37.69723,55.78269],[37.69693,55.7826],[37.69668,55.78244],[37.69649,55.78185],[37.69599,55.78132],[37.69235,55.77962],[37.68979,55.77792],[37.68415,55.77495],[37.68303,55.7745],[37.6784,55.77318],[37.67842,55.77311],[37.67895,55.77326],[37.67919,55.77303],[37.67895,55.77294],[37.67905,55.77259]],"taxiDrive":[[37.8114,55.79272],[37.81138,55.79303],[37.81166,55.79306],[37.81165,55.7934],[37.81264,55.79342],[37.81264,55.79354],[37.79103,55.79321],[37.78505,55.79307],[37.78281,55.7929],[37.77688,55.79204],[37.76787,55.78934],[37.76671,55.78906],[37.76485,55.78872],[37.76228,55.78839],[37.74754,55.78783],[37.74706,55.78775],[37.74592,55.78735],[37.74525,55.78719],[37.7426,55.787],[37.7428,55.78449],[37.74267,55.78321],[37.71892,55.78225],[37.71848,55.78224],[37.71771,55.78233],[37.71672,55.78225],[37.71385,55.7822],[37.71152,55.78172],[37.70964,55.78207],[37.70605,55.7823],[37.70491,55.78244],[37.70299,55.78279],[37.69723,55.78269],[37.69693,55.7826],[37.69668,55.78244],[37.69649,55.78185],[37.69599,55.78132],[37.69235,55.77962],[37.68979,55.77792],[37.68415,55.77495],[37.68303,55.7745],[37.6784,55.77318],[37.67842,55.77311],[37.67895,55.77326],[37.67919,55.77303],[37.67895,55.77294],[37.67905,55.77259]]}};   // геометрия пеших и автомобильных маршрутов (в приложении — сервис маршрутов)
 const HOME = [37.8111, 55.79271];          // Первомайская ул., 100
 const DEST = [37.67876,55.77235];          // м. Бауманская, выход в город (точка места из поиска)
@@ -1481,7 +1481,7 @@ V.find = () => { const m = findMode();
   const title = { home:'Адрес дома', from:'Откуда', to:'Поиск места' }[m], ph = { home:'Адрес дома: улица, дом', from:'Откуда? Адрес или место', to:'Куда? Адрес или место' }[m];
   return `<h1 class="sr" tabindex="-1">${title}</h1>
   <div class="row" style="margin-top:2px"><button class="back-btn" aria-label="Назад" onclick="findBack()">${ic('Назад')}</button>
-    <input id="q" class="q" type="search" enterkeyhint="search" placeholder="${ph}" autocomplete="off" aria-label="${title}" value="${esc(state.q)}" oninput="state.q=this.value;state.found=null;findList()" onkeydown="if(event.key==='Enter'){ event.preventDefault(); findEnter(); }">
+    <input id="q" class="q" type="search" enterkeyhint="search" placeholder="${ph}" autocomplete="off" aria-label="${title}" value="${esc(state.q)}" oninput="state.q=this.value;state.found=null;state.findErr=null;findList()" onkeydown="if(event.key==='Enter'){ event.preventDefault(); findEnter(); }">
     <button class="chip press" onclick="doFind()">Найти</button></div>
   <div id="res" aria-live="polite" style="margin-top:12px">${findHtml()}</div>`; };
 function findBack(){ state.pickHome = false; state.findFor = null; back(); }
@@ -1492,7 +1492,7 @@ const fromChoices = () => `<button class="lrow press" onclick="setFromBack(null)
 function findHtml(){
   const q = (state.q||'').trim().toLowerCase(), m = findMode(), o = originPt() || (LIVE.home && LIVE.home.at);
   const found = state.finding ? `<div class="m" style="margin:12px 4px">Ищу…</div>`
-    : state.findErr ? `<div class="m" style="margin:12px 4px">${esc(state.findErr)}</div>`
+    : state.findErr ? `<div class="m" style="margin:12px 4px">${esc(state.findErr)}</div><button class="chip press" style="margin:0 4px" onclick="doFind()">Попробовать ещё раз</button>`
     : state.found ? (state.found.length ? state.found.map((f, i) => `<button class="lrow press" onclick="pickFound(${i})"><div class="ico" aria-hidden="true">${ic(m === 'home' ? 'Дом' : f.metro ? 'Метро' : f.stop ? 'Автобус' : 'Пин')}</div><div class="tx"><b>${esc(f.name)}</b><div class="m">${esc(f.sub)}${m === 'to' && o ? ' · ' + kmText(dist(o, f.at)) : ''}</div></div></button>`).join('')
         : `<div class="m" style="margin:12px 4px">Ничего не нашлось. Попробуй иначе: «Милашенкова 4А» или «Красная площадь»</div>`) : '';
   if(m === 'home') return q ? found || `<div class="m" style="margin:12px 4px">Нажми «Найти»</div>` : `<div class="m" style="margin:12px 4px">Например, «13-я Парковая 40». Адрес хранится на этом телефоне; для поиска он уходит в OpenStreetMap</div>`;
@@ -1511,8 +1511,11 @@ const normName = t => t.toLowerCase().replace(/ё/g, 'е').replace(/[«»"]/g, '
 function findStations(q){ const n = normName(q); if(n.length < 3) return [];
   const by = {}; for(const s of MET.s){ const sn = normName(s.n); if(sn.startsWith(n) || (n.length >= 5 && sn.includes(n))) (by[s.n] = by[s.n] || []).push(s); }
   return Object.entries(by).slice(0, 4).map(([n, ss]) => ({ name:'м.\u00a0' + n, sub: [...new Set(ss.map(s => (MET.lines[s.line] || ['', 'линия ' + s.line])[1]))].join(', '), at: ss[0].at, metro:true, bare: normName(n) })); }
-async function doFind(){ const q = (state.q || '').trim(); if(q.length < 3 || state.finding) return;
-  if(doFind.last && Date.now() - doFind.last < 1100) return; doFind.last = Date.now();   // правило Nominatim: не чаще раза в секунду
+async function doFind(){ if(state.view !== 'find') return; const q = (state.q || '').trim(); if(state.finding) return;
+  if(q.length < 3){ toast('Введите хотя бы 3 символа'); return; }
+  const wait = 1100 - (Date.now() - (doFind.last || 0));
+  if(wait > 0){ clearTimeout(doFind._t); doFind._t = setTimeout(doFind, wait); return; }   // правило Nominatim: не чаще раза в секунду — второй запрос не теряем, а откладываем
+  doFind.last = Date.now();
   state.finding = true; state.findErr = null; findList();
   const local = findStations(q);
   try{ const g = await geocode(q);   // станция нашлась у нас — остановки и входы с её именем не нужны
@@ -1635,10 +1638,10 @@ function card(k, isBest){
       <div class="right">${right}</div></div>
     <div class="win">${pills.join('')}</div></button>`;
 }
-function lateMsg(k){ const f = forecast(k), late = NOW + f.mid - state.arrive;
+async function lateMsg(k){ const f = forecast(k), late = Math.max(1, Math.round(NOW + f.mid - state.arrive));
   const txt = `Опаздываю минут на ${late}, буду около ${fmt(NOW+f.mid)}`;
-  try{ navigator.clipboard && navigator.clipboard.writeText(txt); }catch(e){}
-  toast('Скопировано: «' + txt + '»'); }
+  await copyText(txt, 'Скопировано: «' + txt + '»', 'Скопируй и отправь:');
+}
 
 /* ---------- Выбор времени: черновик до «Готово» ---------- */
 V.time = () => {
@@ -1786,7 +1789,8 @@ V.modules = () => `<div class="row"><button class="back-btn" aria-label="Наз�
    <div class="m" style="margin:0 0 8px">День</div>
    <div class="chips" style="flex-wrap:wrap">${DAYS.map((d, i) => `<button class="chip press ${TODAY===i?'sel':''}" aria-pressed="${TODAY===i}" onclick="setDemoNow(NOW, ${i})">${d}</button>`).join('')}</div>
    <button class="btn w press" style="margin-top:8px" onclick="resetDemo()">Демо: начать с первого запуска</button>` : ''}
-   <div style="margin-top:16px"><button class="mlink" onclick="reportProblem()">Сообщить о проблеме</button></div>
+   ${DEMO_CLOCK ? '' : `<div style="margin-top:12px"><button class="mlink" id="resetAll" onclick="resetAllData(this)">Сбросить мои данные</button><div class="m" style="font-size:12px">Маршруты, история, журнал и настройки — только на этом телефоне</div></div>`}
+  <div style="margin-top:16px"><button class="mlink" onclick="reportProblem()">Сообщить о проблеме</button></div>
    <div class="note" style="margin-top:8px">Версия ${APP_VERSION} · ${APP_DATE}<br>Схема метро: ${METRO_VER}</div>`;
 V.done = () => {
   const o = trip.o || OPTIONS[state.sel], at = trip.factEnd != null ? trip.factEnd : trip.endAt, mins = trip.factMin != null ? trip.factMin : trip.total;   /* настоящая поездка — по факту */
@@ -1993,14 +1997,17 @@ function showSel(){ if(state.sel){ showRoute(state.sel); fitAll(); } else showPl
 function walkNearby(){ state.mode = 'walk'; state.dest = null; state.from = null; state.timeMode = 'depart'; state.depart = NOW; syncCtx(); state.sel = walkKeys()[0] || null;
   if(state.sel){ showRoute(state.sel); fitAll(); } go('compare');
   if(liveWalk()) planLoops(); }
-function resetDemo(){
+function resetDemo(msg){
   // полный сброс: хранилища всех модулей (и удалённых), включённость по умолчанию, отметки «сломан», кэши прогноза
   MODULES.forEach(m => { m.store && m.store.clear(); delete m.__broken; state.modules[m.id] = !!m.on; });
   for(const k of Object.keys(STORE_MEM)) delete STORE_MEM[k];
   try{ for(let i = localStorage.length - 1; i >= 0; i--){ const k = localStorage.key(i); if(k && k.startsWith('gis.')) localStorage.removeItem(k); } }catch(e){}
   for(const k in LIVE.places) delete PLACES[k]; Object.assign(LIVE, { home:null, places:{}, routes:{}, pending:{} }); LIVE.ver++;
   refreshModules();
-  Object.assign(state, { saveDays:null, templates:[], recents:[], visits:{}, declined:{}, modAns:{}, dest:null, saveName:null, q:'', justSaved:null, mode:'hurry', timeMode:'depart', depart:NOW, arrive:9*60, sel:null }); restart(); toast('Демо сброшено: первый запуск'); }
+  Object.assign(state, { saveDays:null, templates:[], recents:[], visits:{}, declined:{}, modAns:{}, dest:null, saveName:null, q:'', justSaved:null, mode:'hurry', timeMode:'depart', depart:NOW, arrive:9*60, sel:null }); restart(); toast(msg || 'Демо сброшено: первый запуск'); }
+// Сброс живых данных (без служебного демо-часов): маршруты, история, журнал, прогулки, настройки модулей
+function resetAllData(b){ if(!b.dataset.armed){ b.dataset.armed = '1'; b.textContent = 'Точно сбросить? Нажми ещё раз'; setTimeout(() => { if(b.isConnected){ b.dataset.armed = ''; b.textContent = 'Сбросить мои данные'; } }, 3000); return; }
+  resetDemo('Данные сброшены: как при первом запуске'); }
 // Верхняя панель: поиск («Куда?» или выбранное место) и модули; на главном — «Погулять рядом»
 function renderTop(){
   const tb = document.getElementById('topbar'), v = state.view, show = (v==='home' || v==='place') && !trip.on;
@@ -2186,6 +2193,11 @@ phone.addEventListener('click', e => { if(performance.now() < navLock){ e.stopPr
 /* ================= КАРТА ================= */
 let map, mapOk=false; const markers=[]; const geo={};
 function toast(t){ const el=document.getElementById('toast'); el.textContent=t; el.classList.add('on'); clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove('on'),2600); }
+// Копирование с честным ответом: тост — только если clipboard действительно сработал, иначе показываем текст для ручного копирования
+async function copyText(txt, okMsg, badMsg){
+  try{ if(navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(txt); toast(okMsg || 'Скопировано'); return true; } }catch(e){}
+  try{ window.prompt(badMsg || 'Скопируй текст:', txt); }catch(e){}
+  return false; }
 function pinEl(text, cls){ const d=document.createElement('div'); d.className='pin '+(cls||''); d.textContent=text; return d; }
 function addMarker(el, ll, anchor){ if(!mapOk) return null; const m=new maplibregl.Marker({element:el, anchor:anchor||'bottom'}).setLngLat(ll).addTo(map); markers.push(m); return m; }
 function clearMarkers(){ while(markers.length) markers.pop().remove(); }
@@ -2235,7 +2247,7 @@ function showRoute(k){
     const fc = t => ({type:'FeatureCollection', features: routeLegs.filter(x=>x.l.type===t).map(x=>({type:'Feature',geometry:{type:'LineString',coordinates:x.c},properties: HEX.test(x.l.colour || '') ? { c: x.l.colour } : {}}))});
     map.getSource('r-walk').setData(fc('walk')); map.getSource('r-metro').setData(fc('metro')); map.getSource('r-car').setData(fc('car'));
     clearMarkers();
-    { const s0 = !DEMO_CLOCK && liveCtx() && routeLegs[0] && routeLegs[0].c[0]; addMarker(pinEl(startName(),'dark'), s0 || startPt()); }   // живое — начало самого маршрута, не демо-точка
+    { const s0 = !DEMO_CLOCK && liveCtx() && routeLegs[0] && routeLegs[0].c[0]; trip.startMark = addMarker(pinEl(startName(),'dark'), s0 || startPt()); }   // живое — начало самого маршрута, не демо-точка
     const pl = PLACES[state.dest]; if(!o.noTarget && pl) addMarker(pinEl(pl.pin || pl.name,'m3'), pl.at);
     routeLegs.filter(x=>x.l.model==='transfer').forEach(x=>addMarker(pinEl('Пересадка · ' + x.l.station,'poi-pin'), x.l.at));
     routeLegs.filter(x=>x.l.stops).forEach(x=>x.l.stops.slice(1,-1).forEach(q=>{ const d=document.createElement('div'); d.className='st-dot'; addMarker(d, q.at, 'center'); }));
@@ -2409,6 +2421,7 @@ async function startTrip(demo){
   if(!demo && o.startToast) toast(o.startToast);
   document.getElementById('topbar').classList.add('hide'); document.getElementById('topbar').inert = true;
   sheet.inert = true; snap('hidden'); document.getElementById('guide').classList.add('on');
+  if(trip.startMark){ const e = trip.startMark.getElement(); if(e) e.textContent = 'Старт'; }   // в пути метка старта — «Старт», а не «Ты здесь»
   document.getElementById('attrib').classList.add('guiding');
   document.getElementById('recenter').hidden = true;
   const destAt = !o.noTarget && isLive(state.dest) && PLACES[state.dest] ? PLACES[state.dest].at : null;
@@ -2579,6 +2592,7 @@ function toggleSpeed(){ trip.speed = trip.speed===1 ? 5 : 1; document.getElement
 function stopTrip(){
   trip.on=false; trip.free=false; trip.easing=false; document.getElementById('recenter').hidden = true; cancelAnimationFrame(trip.raf); geoWatch(false); trip.real = false; document.getElementById('speedBtn').hidden = false;
   if(trip.me){ trip.me.remove(); trip.me=null; } if(trip.tip){ trip.tip.remove(); trip.tip=null; } if(trip.mark){ trip.mark.remove(); trip.mark=null; } trip.markId=''; trip.gkey='';
+  if(trip.startMark){ const e = trip.startMark.getElement(); if(e) e.textContent = startName(); }   // вернуть подпись старта после ведения
   trip.speed = 1; trip.smoothBrg = 0; document.getElementById('speedBtn').textContent = 'Демо: ×1';
   document.getElementById('guide').classList.remove('on'); document.getElementById('attrib').classList.remove('guiding');
   const tb = document.getElementById('topbar'); tb.classList.remove('hide'); tb.inert = false; sheet.inert = false;
@@ -2747,6 +2761,7 @@ function clockTick(m){ if(m === NOW) return;
   const wasNow = state.depart === NOW;
   if(m < NOW){ if(state.arrive >= DAY) state.arrive -= DAY; if(state.depart >= DAY) state.depart -= DAY; }   // полночь: «завтра» стало «сегодня»
   NOW = m; TODAY = realToday(); if(wasNow) state.depart = NOW;
+  else if(!arriveMode() && state.depart < NOW && state.depart !== NOW) state.depart = NOW;   // выбранное время выезда прошло — это «сейчас», а не прошлое
   if(trip.on) return; document.getElementById('clock').textContent = fmt(NOW);
   if(['home', 'place', 'compare', 'route'].includes(state.view)) render(); }
 setInterval(() => { if(REAL_CLOCK) clockTick(Math.floor(realNowMin())); }, 15000);
