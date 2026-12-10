@@ -278,7 +278,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.14', APP_DATE = '10.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.15', APP_DATE = '10.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -308,7 +308,7 @@ const ic = (name, size) => `<svg class="i" viewBox="0 0 20 20" width="${size||20
 const icn = (v, size) => ICON[v] ? ic(v, size) : esc(v);
 
 const state = { arrive: 9*60, mode:'hurry', sel:null, modules:{}, view:'home', history:[], timeMode:'depart', depart:NOW,
-  dest:null, templates:[], recents:[], visits:{}, declined:{}, modAns:{}, q:'', found:null, finding:false, findErr:null, pickHome:false, from:null, findFor:null, keepFrom:false, geoFail:null, locating:false, fromOpen:false, wake:false };   // первый запуск: ни шаблонов, ни истории
+  dest:null, templates:[], recents:[], visits:{}, declined:{}, modAns:{}, q:'', found:null, finding:false, findErr:null, pickHome:false, from:null, findFor:null, keepFrom:false, geoFail:null, locating:false, fromOpen:false, wake:false, pendingTrip:null };   // первый запуск: ни шаблонов, ни истории
 // Места поиска. Маршруты в прототипе есть только до м. Бауманская.
 const PLACES = {
   baum: { name:'м.\u00a0Бауманская', pin:'М Бауманская', sub:'Арбатско-Покровская линия', km:'8 км', ico:'Метро', ok:true, at:DEST, demo:true },
@@ -842,7 +842,7 @@ function geoOnce(ms = 10000, fresh = 30000){ GEO.used = Date.now();
     setTimeout(() => { const i = GEO.waiters.indexOf(w); if(i >= 0){ GEO.waiters.splice(i, 1); rej(new Error('нет ответа')); } }, ms); }); }
 function geoWatch(on){ if(on) geoStart(); }   // в пути — то же слежение; после поездки не выключаем, чтобы не спрашивать заново
 // приложение свёрнуто — слежение выключаем (батарея); долго без дела и не в пути — тоже
-document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden' && !trip.on) geoStop(); });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden'){ if(trip.on) saveTripSnap(); else geoStop(); } });
 // Вернулись из блокировки в поездке: дозапросить точку, возобновить слежение и Wake Lock
 document.addEventListener('visibilitychange', () => { if(document.visibilityState !== 'visible' || !trip.on || !trip.real) return;
   if(state.wake) wakeOn();
@@ -1455,12 +1455,12 @@ const delBtn = (fn, label) => `<button class="del press" aria-label="${esc(label
 function recentRow(r, i){ const p = PLACES[r.to]; if(!p) return '';
   return `<div class="lrw"><button class="lrow press" onclick="openRecent(${i})"><div class="ico" aria-hidden="true">${ic('История')}</div><div class="tx"><b>${p.name}</b><div class="m">${p.live ? esc(fromLabel(r.from)) + ' → сюда' : p.sub}</div></div></button>${delBtn('delRecent(' + i + ')', 'Удалить из истории: ' + (p.pin || ''))}</div>`; }
 V.home = () => {
-  if(!state.templates.length && !state.recents.length) return `<h1 class="sr" tabindex="-1">Куда едем?</h1>${tripsRow()}`;
+  if(!state.templates.length && !state.recents.length) return `<h1 class="sr" tabindex="-1">Куда едем?</h1>${pendingTripCard()}${tripsRow()}`;
   const T = state.templates.map((t,i) => `<div class="lrw"><button class="lrow press${t.reverse ? ' muted' : ''}" onclick="useTemplate(${i})"><div class="ico" aria-hidden="true">${ic(t.name==='Работа'?'Работа':t.reverse?'Дом':'Звезда')}</div>
       <div class="tx"><b>${esc(t.name)}</b><div class="m">${t.reverse ? PLACES[t.dest].name + ' → сюда · строится позже' : (isLive(t.dest) ? esc(fromName(tplFrom(t))) : 'Отсюда') + ' → ' + PLACES[t.dest].name}${t.arrive!=null ? ' · к ' + fmtD(t.arrive) : ''}${t.days && t.days.length ? ' · ' + daysText(t.days) : ''}</div></div>
       <div class="r">${t.reverse ? '' : tplTime(t)}</div></button>${delBtn('delTemplate(' + i + ')', 'Удалить маршрут «' + t.name + '»')}</div>`).join('');
   const R = state.recents.map(recentRow).join('');
-  return `<h1 class="sr" tabindex="-1">Куда едем?</h1>${homeCards()}
+  return `<h1 class="sr" tabindex="-1">Куда едем?</h1>${pendingTripCard()}${homeCards()}
     ${T ? `<div class="sec">Мои маршруты</div>${T}` : ''}${tripsRow()}${R ? `<div class="sec row" style="justify-content:space-between;align-items:center"><span>Недавние</span><button class="mlink" aria-label="Очистить все недавние" onclick="clearRecents()">Очистить всё</button></div>${R}` : ''}`;
 };
 function delTemplate(i){ const t = state.templates[i]; if(!t) return; state.templates.splice(i, 1); render(); toast('Маршрут «' + t.name + '» удалён'); say('Маршрут удалён'); }
@@ -2051,6 +2051,20 @@ function resetDemo(msg){
 // Сброс живых данных (без служебного демо-часов): маршруты, история, журнал, прогулки, настройки модулей
 function resetAllData(b){ if(!b.dataset.armed){ b.dataset.armed = '1'; b.textContent = 'Точно сбросить? Нажми ещё раз'; setTimeout(() => { if(b.isConnected){ b.dataset.armed = ''; b.textContent = 'Сбросить мои данные'; } }, 3000); return; }
   resetDemo('Данные сброшены: как при первом запуске'); }
+/* ----- Незаконченная поездка: если вкладку выгрузили, маршрут не теряется ----- */
+const TRIP_SNAP_KEY = 'gis.trip';
+function saveTripSnap(){ if(!trip.on || !trip.real || !state.dest) return;
+  try{ localStorage.setItem(TRIP_SNAP_KEY, JSON.stringify({ v:1, at:Date.now(), dest:state.dest, sel:state.sel, from:state.from, timeMode:state.timeMode, arrive:state.arrive, depart:state.depart, startAt:trip.startAt, total:trip.total })); }catch(e){} }
+function clearTripSnap(){ try{ localStorage.removeItem(TRIP_SNAP_KEY); }catch(e){} state.pendingTrip = null; }
+function loadTripSnap(){ try{ const s = JSON.parse(localStorage.getItem(TRIP_SNAP_KEY) || 'null');
+  if(s && s.v === 1 && Date.now() - s.at < 6*3600*1000 && PLACES[s.dest] && s.sel) state.pendingTrip = s; }catch(e){} }
+function openPendingTrip(){ const s = state.pendingTrip; if(!s) return; clearTripSnap();
+  Object.assign(state, { dest:s.dest, sel:s.sel, from:s.from || null, timeMode:s.timeMode || 'depart', arrive:s.arrive, depart:s.depart, mode:'hurry', herePin:null });
+  SYNC_KEY = null; syncCtx(); if(!OPTIONS[s.sel]){ toast('Способ недоступен — выбери другой'); state.view = 'compare'; render(); return; }
+  state.history = []; state.view = 'route'; render('in'); snapFor('route'); showRoute(s.sel); fitAll(); }
+function pendingTripCard(){ const s = state.pendingTrip; if(!s) return '';
+  return `<div class="offer"><div class="t">Поездка не закончена</div><div class="m" style="margin:4px 0 12px">${esc((PLACES[s.dest] || {}).name || '')}${s.startAt ? ' · начата в ' + fmt(s.startAt % DAY) : ''}</div>
+    <div class="row" style="flex-wrap:wrap"><button class="chip on press" onclick="openPendingTrip()">Открыть маршрут</button><button class="chip press" onclick="clearTripSnap();render()">Забыть</button></div></div>`; }
 // Верхняя панель: поиск («Куда?» или выбранное место) и модули; на главном — «Погулять рядом»
 function renderTop(){
   const tb = document.getElementById('topbar'), v = state.view, show = (v==='home' || v==='place') && !trip.on;
@@ -2433,6 +2447,7 @@ function updateWakeBtn(){ const b = document.getElementById('wakeBtn'); if(!b) r
 function toggleWake(){ state.wake = !state.wake; saveApp(); updateWakeBtn(); if(state.wake) wakeOn(); else wakeOff(); say(state.wake ? 'Экран не гаснет' : 'Экран может гаснуть'); }
 async function startTrip(demo){
   if(trip.on) return;
+  clearTripSnap();
   // история до поездки: после «Завершить» вернёмся на маршрут с тем же «назад»
   trip.hist = state.view==='confirm' ? state.history.slice(0, -1) : state.history.slice();
   trip.on = true; trip.starting = true; state.tripBlock = null; const seq = ++START_SEQ;   // защита от двойного нажатия; «Назад» во время подготовки отменяет старт
@@ -2647,6 +2662,7 @@ function stopTrip(){
   if(trip.startMark){ const e = trip.startMark.getElement(); if(e) e.textContent = startName(); }   // вернуть подпись старта после ведения
   trip.speed = 1; trip.smoothBrg = 0; document.getElementById('speedBtn').textContent = 'Демо: ×1';
   wakeOff(); updateWakeBtn();
+  clearTripSnap();
   document.getElementById('guide').classList.remove('on'); document.getElementById('attrib').classList.remove('guiding');
   const tb = document.getElementById('topbar'); tb.classList.remove('hide'); tb.inert = false; sheet.inert = false;
   if(mapOk) map.getSource('r-me').setData({type:'FeatureCollection',features:[]});
@@ -2805,7 +2821,7 @@ function loadApp(){ let d; try{ d = JSON.parse(localStorage.getItem(APP_KEY) || 
     state.recents = state.recents.filter(r => !demo.includes(r.to));
     state.templates = state.templates.filter(t => !demo.includes(t.dest));
     demo.forEach(k => { delete state.visits[k]; delete state.declined[k]; }); } }
-loadLive(); loadApp(); loadTrips(); loadWalks();
+loadLive(); loadApp(); loadTrips(); loadWalks(); loadTripSnap();
 for(const id in state.modules) if(!MODULES.some(m => m.id === id)) delete state.modules[id];   // следы удалённых модулей
 APP_READY = true; warmTemplates();
 body.addEventListener('scroll', () => body.classList.toggle('scrolled', body.scrollTop > 2), { passive:true });
@@ -2819,6 +2835,8 @@ function clockTick(m){ if(m === NOW) return;
   if(trip.on) return; document.getElementById('clock').textContent = fmt(NOW);
   if(['home', 'place', 'compare', 'route'].includes(state.view)) render(); }
 setInterval(() => { if(REAL_CLOCK) clockTick(Math.floor(realNowMin())); }, 15000);
+setInterval(() => { if(trip.on && trip.real) saveTripSnap(); }, 5000);
+window.addEventListener('pagehide', saveTripSnap);
 document.addEventListener('keydown', e => { if(e.key !== 'Escape' || e.defaultPrevented || (trip.on && !trip.starting)) return;
   if(state.view === 'save' && state.justSaved){ state.justSaved = null; back(); return; }
   if(state.history.length && state.view !== 'home') back(); });
