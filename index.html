@@ -260,6 +260,7 @@ h1{text-wrap:balance}
       <div class="row">
         <div><div class="eta" id="geta">8:46</div><div class="m" id="gleft">ещё 26 мин</div></div>
         <button class="speed press" id="speedBtn" onclick="toggleSpeed()" aria-label="Ускорить демонстрацию">Демо: ×1</button>
+        <button class="speed press" id="wakeBtn" hidden onclick="toggleWake()" aria-pressed="false">Экран: гаснет</button>
       </div>
       <div id="ggoal" class="pill" hidden style="margin-top:8px"></div>
       <div style="height:12px"></div>
@@ -277,7 +278,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.13', APP_DATE = '10.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.14', APP_DATE = '10.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -307,7 +308,7 @@ const ic = (name, size) => `<svg class="i" viewBox="0 0 20 20" width="${size||20
 const icn = (v, size) => ICON[v] ? ic(v, size) : esc(v);
 
 const state = { arrive: 9*60, mode:'hurry', sel:null, modules:{}, view:'home', history:[], timeMode:'depart', depart:NOW,
-  dest:null, templates:[], recents:[], visits:{}, declined:{}, modAns:{}, q:'', found:null, finding:false, findErr:null, pickHome:false, from:null, findFor:null, keepFrom:false, geoFail:null, locating:false, fromOpen:false };   // первый запуск: ни шаблонов, ни истории
+  dest:null, templates:[], recents:[], visits:{}, declined:{}, modAns:{}, q:'', found:null, finding:false, findErr:null, pickHome:false, from:null, findFor:null, keepFrom:false, geoFail:null, locating:false, fromOpen:false, wake:false };   // первый запуск: ни шаблонов, ни истории
 // Места поиска. Маршруты в прототипе есть только до м. Бауманская.
 const PLACES = {
   baum: { name:'м.\u00a0Бауманская', pin:'М Бауманская', sub:'Арбатско-Покровская линия', km:'8 км', ico:'Метро', ok:true, at:DEST, demo:true },
@@ -842,6 +843,11 @@ function geoOnce(ms = 10000, fresh = 30000){ GEO.used = Date.now();
 function geoWatch(on){ if(on) geoStart(); }   // в пути — то же слежение; после поездки не выключаем, чтобы не спрашивать заново
 // приложение свёрнуто — слежение выключаем (батарея); долго без дела и не в пути — тоже
 document.addEventListener('visibilitychange', () => { if(document.visibilityState === 'hidden' && !trip.on) geoStop(); });
+// Вернулись из блокировки в поездке: дозапросить точку, возобновить слежение и Wake Lock
+document.addEventListener('visibilitychange', () => { if(document.visibilityState !== 'visible' || !trip.on || !trip.real) return;
+  if(state.wake) wakeOn();
+  if(!GEO.at || Date.now() - GEO.at > 20000) geoOnce(8000).catch(() => {});
+  if(GEO.watch == null) geoStart(); });
 setInterval(() => { if(!trip.on && GEO.watch != null && Date.now() - GEO.used > 10 * 60000) geoStop(); }, 60000);
 const GEO_FAIL = { denied:'Доступ к геолокации запрещён — разрешить можно в настройках браузера', insecure:'Геолокация работает только по ссылке https', fail:'Не получилось определить, где ты' };
 async function locate(){ if(hereAt()) return true;
@@ -2041,7 +2047,7 @@ function resetDemo(msg){
   try{ for(let i = localStorage.length - 1; i >= 0; i--){ const k = localStorage.key(i); if(k && k.startsWith('gis.')) localStorage.removeItem(k); } }catch(e){}
   for(const k in LIVE.places) delete PLACES[k]; Object.assign(LIVE, { home:null, places:{}, routes:{}, pending:{} }); LIVE.ver++;
   refreshModules();
-  Object.assign(state, { saveDays:null, templates:[], recents:[], visits:{}, declined:{}, modAns:{}, dest:null, saveName:null, q:'', justSaved:null, mode:'hurry', timeMode:'depart', depart:NOW, arrive:9*60, sel:null }); restart(); toast(msg || 'Демо сброшено: первый запуск'); }
+  Object.assign(state, { saveDays:null, templates:[], recents:[], visits:{}, declined:{}, modAns:{}, dest:null, saveName:null, q:'', justSaved:null, mode:'hurry', timeMode:'depart', depart:NOW, arrive:9*60, sel:null, wake:false }); restart(); toast(msg || 'Демо сброшено: первый запуск'); }
 // Сброс живых данных (без служебного демо-часов): маршруты, история, журнал, прогулки, настройки модулей
 function resetAllData(b){ if(!b.dataset.armed){ b.dataset.armed = '1'; b.textContent = 'Точно сбросить? Нажми ещё раз'; setTimeout(() => { if(b.isConnected){ b.dataset.armed = ''; b.textContent = 'Сбросить мои данные'; } }, 3000); return; }
   resetDemo('Данные сброшены: как при первом запуске'); }
@@ -2417,6 +2423,14 @@ function along(L, f){
 }
 const trip = { on:false, t:0, speed:1, raf:0, me:null, tip:null, buzzed:false, lastLeg:-1, smoothBrg:0, lastSet:0, lastHtml:'', total:0, endAt:0, startAt:NOW, legs:[] };
 const SIM_SECONDS_PER_MIN = 2.2;   // ×1: минута пути ≈ 2 секунды
+/* ----- Экран в пути: по желанию не даём ему гаснуть (Wake Lock) ----- */
+let WAKE = null;
+async function wakeOn(){ if(!state.wake || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  try{ if(WAKE) return; WAKE = await navigator.wakeLock.request('screen'); WAKE.addEventListener('release', () => { WAKE = null; }); }catch(e){ WAKE = null; } }
+function wakeOff(){ try{ if(WAKE) WAKE.release(); }catch(e){} WAKE = null; }
+function updateWakeBtn(){ const b = document.getElementById('wakeBtn'); if(!b) return;
+  b.hidden = !(trip.on && trip.real); b.textContent = state.wake ? 'Экран: не гаснет' : 'Экран: гаснет'; b.setAttribute('aria-pressed', state.wake ? 'true' : 'false'); }
+function toggleWake(){ state.wake = !state.wake; saveApp(); updateWakeBtn(); if(state.wake) wakeOn(); else wakeOff(); say(state.wake ? 'Экран не гаснет' : 'Экран может гаснуть'); }
 async function startTrip(demo){
   if(trip.on) return;
   // история до поездки: после «Завершить» вернёмся на маршрут с тем же «назад»
@@ -2464,6 +2478,7 @@ async function startTrip(demo){
   const destAt = !o.noTarget && isLive(state.dest) && PLACES[state.dest] ? PLACES[state.dest].at : null;
   Object.assign(trip, { destAt, startD: destAt && trip.real && GEO.pos ? dist(GEO.pos, destAt) : 0, offAt:0, off:false, onFix:0, fixAt:0, rerouting:false, maxF:0, legAt:[0], legFix:[], endD:null, offHist:[], offFar:0, offMean:0, rerouteNext:0, noiseUntil:0, noNetSaid:false, seenAt:0, nogps:false, logged:null, free:false, touching:false, hold:false, easing:false, touchAt:0, cam:null, t:0, buzzed:false, lastLeg:-1, smoothBrg: mapOk ? map.getBearing() : 0, lastSet:0, lastHtml:'', li:0, legT0:0, t0:Date.now(), late:null });
   document.getElementById('speedBtn').hidden = trip.real;
+  updateWakeBtn(); if(trip.real) wakeOn();
   trip.legs = o.legs.map((l,i)=>legMin(k,i)); if(trip.extraMin) trip.legs[0] += Math.round(trip.extraMin);   /* путь до начала любимой прогулки */
   { let t0 = tripStart(k); trip.hints = o.legs.map((l,i) => { const h = collect('stepHints', legView(k, l, 'guide'), t0); t0 += trip.legs[i]; return h; }); }   // подсказки модулей на каждый шаг
   trip.total = trip.legs.reduce((s,m)=>s+m,0); trip.plan0 = trip.legs.slice();
@@ -2631,6 +2646,7 @@ function stopTrip(){
   if(trip.me){ trip.me.remove(); trip.me=null; } if(trip.tip){ trip.tip.remove(); trip.tip=null; } if(trip.mark){ trip.mark.remove(); trip.mark=null; } trip.markId=''; trip.gkey='';
   if(trip.startMark){ const e = trip.startMark.getElement(); if(e) e.textContent = startName(); }   // вернуть подпись старта после ведения
   trip.speed = 1; trip.smoothBrg = 0; document.getElementById('speedBtn').textContent = 'Демо: ×1';
+  wakeOff(); updateWakeBtn();
   document.getElementById('guide').classList.remove('on'); document.getElementById('attrib').classList.remove('guiding');
   const tb = document.getElementById('topbar'); tb.classList.remove('hide'); tb.inert = false; sheet.inert = false;
   if(mapOk) map.getSource('r-me').setData({type:'FeatureCollection',features:[]});
@@ -2774,7 +2790,7 @@ async function reportProblem(){ const txt = reportText();
 // Сохранённое между сеансами (только на этом телефоне): шаблоны, недавние, визиты, отказы, включённость модулей.
 // Всё проверяется при чтении: чужое или битое отбрасывается.
 const APP_KEY = DEMO_CLOCK && location.protocol !== 'file:' ? 'gis.app.demo' : 'gis.app';   // демо-сеанс не смешивается с живыми данными (file: — автопроверки, они живут в ?demo)
-function saveApp(){ try{ localStorage.setItem(APP_KEY, JSON.stringify({ v:1, templates: state.templates, recents: state.recents, visits: state.visits, declined: state.declined, modules: state.modules })); }catch(e){} }
+function saveApp(){ try{ localStorage.setItem(APP_KEY, JSON.stringify({ v:1, templates: state.templates, recents: state.recents, visits: state.visits, declined: state.declined, modules: state.modules, wake: !!state.wake })); }catch(e){} }
 function loadApp(){ let d; try{ d = JSON.parse(localStorage.getItem(APP_KEY) || 'null'); }catch(e){ d = null; }
   if(!d || typeof d !== 'object') return;
   const okT = t => t && typeof t.name === 'string' && t.name && PLACES[t.dest] && typeof t.mode === 'string' && (t.arrive == null || Number.isFinite(t.arrive));
@@ -2783,6 +2799,7 @@ function loadApp(){ let d; try{ d = JSON.parse(localStorage.getItem(APP_KEY) || 
   if(Array.isArray(d.recents)) state.recents = d.recents.map(r => typeof r === 'string' ? { to:r, from:null } : r && typeof r.to === 'string' ? { to:r.to, from: okFrom(r.from) } : null).filter(r => r && PLACES[r.to]).slice(0, 6);
   for(const f of ['visits', 'declined']) if(d[f] && typeof d[f] === 'object') for(const [k, v] of Object.entries(d[f])) if(PLACES[k] && Number.isFinite(v)) state[f][k] = v;
   if(d.modules && typeof d.modules === 'object') for(const [k, v] of Object.entries(d.modules)) if(k in state.modules && typeof v === 'boolean') state.modules[k] = v;
+  if(typeof d.wake === 'boolean') state.wake = d.wake;
   // до 0.8.13 демо писало в то же хранилище: в живом режиме демо-места не должны открываться как настоящие
   if(!DEMO_CLOCK){ const demo = Object.keys(PLACES).filter(k => PLACES[k].demo);
     state.recents = state.recents.filter(r => !demo.includes(r.to));
