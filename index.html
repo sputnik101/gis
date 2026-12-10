@@ -67,8 +67,8 @@ button{font-family:inherit}
 .tripbar .when{border:0;background:#EDEDFD;color:var(--violet-d);font-weight:600}
 .tripbar .when.on{background:var(--violet-btn);color:#fff}
 .savebtn{border:0;background:none;color:var(--violet-d);font:inherit;font-size:14px;font-weight:600;cursor:pointer;min-height:44px;padding:0}
-.gobar{position:sticky;bottom:0;padding:16px 0 8px;margin-top:4px;background:linear-gradient(rgba(243,242,238,0),var(--bg) 24%);z-index:2}   /* «Поехали» всегда видна */
-.sheet.nomask .body{-webkit-mask-image:none;mask-image:none;padding-bottom:16px}
+.gobar{position:sticky;bottom:0;padding:16px 0 16px;margin-top:4px;background:linear-gradient(rgba(243,242,238,0),var(--bg) 24%);z-index:2}   /* «Поехали» всегда видна */
+.sheet.nomask .body{-webkit-mask-image:none;mask-image:none;padding-bottom:0}
 /* содержимое уехало под край шторки — сверху мягкое затухание, а не обрез */
 .body.scrolled{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 28px,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(180deg,transparent 0,#000 28px,#000 calc(100% - 36px),transparent)}
 .sheet.tight .body.scrolled,.sheet.nomask .body.scrolled{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 28px);mask-image:linear-gradient(180deg,transparent 0,#000 28px)}
@@ -147,7 +147,7 @@ svg.i{display:block;flex:none}
 .pill.v{background:#ECEBFB;color:#4B4BC8}
 .rel{display:inline-flex;gap:2px;margin-left:2px}.rel i{width:5px;height:10px;border-radius:2px;background:#CFCCDD}.rel i.f{background:currentColor}
 .note{font-size:12px;color:var(--muted);margin-top:8px;text-align:center}
-.btn{height:52px;border-radius:26px;border:0;font-size:16px;font-weight:600;cursor:pointer;width:100%;box-shadow:0 2px 4px rgba(20,17,58,.18),0 6px 14px rgba(20,17,58,.14)}
+.btn{height:52px;border-radius:26px;border:0;font-size:16px;font-weight:600;cursor:pointer;width:100%;box-shadow:0 2px 4px rgba(20,17,58,.18),0 6px 14px rgba(20,17,58,.14);display:inline-flex;align-items:center;justify-content:center;gap:8px}
 /* Кнопки как в Фигме: главная — плоская чернильная, вторичная — белая с рамкой, без тяжёлых теней */
 .btn.p,.btn.d{background:var(--ink);color:#fff;box-shadow:var(--s1)}
 .btn.w{background:#fff;color:var(--ink);box-shadow:none;border:1px solid var(--line)}
@@ -310,9 +310,9 @@ const state = { arrive: 9*60, mode:'hurry', sel:null, modules:{}, view:'home', h
   dest:null, templates:[], recents:[], visits:{}, declined:{}, modAns:{}, q:'', found:null, finding:false, findErr:null, pickHome:false, from:null, findFor:null, keepFrom:false, geoFail:null, locating:false, fromOpen:false };   // первый запуск: ни шаблонов, ни истории
 // Места поиска. Маршруты в прототипе есть только до м. Бауманская.
 const PLACES = {
-  baum: { name:'м.\u00a0Бауманская', pin:'М Бауманская', sub:'Арбатско-Покровская линия', km:'8 км', ico:'Метро', ok:true, at:DEST },
-  baumst: { name:'Бауманская улица', sub:'Басманный район', km:'8 км', ico:'Пин' },
-  mgtu: { name:'МГТУ им. Баумана', sub:'2-я Бауманская ул., 5', km:'8,6 км', ico:'Здание' } };
+  baum: { name:'м.\u00a0Бауманская', pin:'М Бауманская', sub:'Арбатско-Покровская линия', km:'8 км', ico:'Метро', ok:true, at:DEST, demo:true },
+  baumst: { name:'Бауманская улица', sub:'Басманный район', km:'8 км', ico:'Пин', demo:true },
+  mgtu: { name:'МГТУ им. Баумана', sub:'2-я Бауманская ул., 5', km:'8,6 км', ico:'Здание', demo:true } };
 
 /* ===== КОНТЕКСТ ПОЕЗДКИ =====
    Одно время для всего: каждый модуль (способ передвижения или подсказки) готовит свои данные на время T.
@@ -2030,25 +2030,37 @@ function render(anim){
   sheet.classList.toggle('nomask', state.view==='route');
   if(fk){ const t = [...body.querySelectorAll('button,input,[tabindex]')].find(el => keyOf(el) === fk) || body.querySelector('h1'); if(t) t.focus({preventScroll:true}); }
   renderTop();
+  // экран места: контент меняется асинхронно («Считаю маршрут…» → ошибка/кнопки) — высоту шторки пересчитываем после отрисовки
+  if(state.view==='place') requestAnimationFrame(() => { if(state.view==='place') fitSheet(); });
   if(state.view==='find' && anim){ const q = document.getElementById('q'); if(q) setTimeout(()=>q.focus(), 0); }
 }
 function go(v){ if(state.view===v) return;
   if(v==='time') state.draft = { mode: state.mode==='hurry' ? state.timeMode : 'depart', t: state.mode==='hurry' && state.timeMode==='arrive' ? state.arrive : state.depart };
-  state.history.push(state.view); state.view = v; render('in'); snapFor(v); }
+  state.history.push(state.view); state.view = v; try{ history.pushState({ gis:1 }, ''); HIST_DEPTH++; }catch(e){}
+  render('in'); snapFor(v); }
 // Высота шторки для экрана: место — низкая, способы и служебные — высокая (карта остаётся сверху)
 function snapFor(v){
   if(v==='home') snap(state.templates.length || state.recents.length || TRIPS.length ? 'half' : 'hidden');
   else if(v==='place') fitSheet();
   else if(v==='mappick') fitSheet();
-  else if(v==='route' || v==='done') snap('half');
+  else if(v==='route' || v==='done' || v==='compare') snap('half');   // на «Способах» маршрут должен быть виден над списком
   else snap('full'); }
 let START_SEQ = 0;
-function back(){ const from = state.view; state.tripBlock = null; if(trip.starting){ START_SEQ++; trip.on = false; trip.starting = false; } if(from === 'mappick'){ mpClear(); state.mapPick = null; MP_SEQ++; } state.view = state.history.pop() || 'home';
+function backStep(){ const from = state.view; state.tripBlock = null; if(trip.starting){ START_SEQ++; trip.on = false; trip.starting = false; } if(from === 'mappick'){ mpClear(); state.mapPick = null; MP_SEQ++; } state.view = state.history.pop() || 'home';
   if(from==='compare' && state.view!=='compare' && state.mode==='walk'){ state.mode = 'hurry'; }
   if(state.view==='home'){ state.dest = null; state.sel = null; state.from = null; state.tplOpen = null; state.herePin = null; }   // на главном места нет: иначе пропадает «Погулять рядом» и метка «Дом» встаёт у места
   render('back'); snapFor(state.view);
   if(state.view==='home') showHome(); else if(state.view==='place') showPlace();
   else if(state.view==='compare' && from!=='time' && from!=='modules'){ showRoute(state.sel); fitAll(); } }
+/* Системная «Назад»: переходы экранов пишутся в историю браузера, а popstate возвращает на шаг,
+   а не закрывает приложение. Кнопки «Назад» и Escape идут тем же путём. */
+let HIST_DEPTH = 0, HIST_PENDING = 0;   // PENDING — сколько наших history.back() ещё не ответили popstate
+try{ history.replaceState({ gis:1 }, ''); }catch(e){}
+function back(){ if(HIST_DEPTH > 0){ HIST_DEPTH--; HIST_PENDING++; backStep(); try{ history.back(); }catch(e){ HIST_PENDING = Math.max(0, HIST_PENDING-1); }
+    clearTimeout(back._t); back._t = setTimeout(() => { HIST_PENDING = 0; }, 800); return; }   // экран меняем сразу, историю — следом
+  backStep(); }
+window.addEventListener('popstate', () => { clearTimeout(back._t); if(HIST_PENDING > 0){ HIST_PENDING--; return; }   // это наша же «назад» — экран уже сменён
+  if(HIST_DEPTH > 0){ HIST_DEPTH--; } backStep(); });
 function pick(k){ state.tripBlock = null; state.sel = k; showRoute(k); go('route'); fitAll(); }
 // Зависимости: модуль и всё, без чего он не работает (requires модуля и — для цели purpose — requires его вариантов)
 function needsOf(id, purpose){ const out = [];
@@ -2264,7 +2276,11 @@ function fitAll(){
   const pl = PLACES[state.dest];
   const pts = [(!DEMO_CLOCK && liveCtx() && routeLegs[0] && routeLegs[0].c[0]) || startPt()].concat(o.noTarget || !pl ? [] : [pl.at], ...o.legs.map(l=>l.coords || (l.geom && BAKED.routes[l.geom]) || (l.stops && l.stops.map(q=>q.at)) || (l.at ? [l.at] : [l.from,l.to].concat(l.via||[]).filter(Boolean))));
   const b = pts.reduce((b,p)=>b.extend(p), new maplibregl.LngLatBounds(pts[0],pts[0]));
-  map.fitBounds(b, {padding:{top:120,left:40,right:40,bottom:(snapY||phone.clientHeight*0.56)+20}, pitch:0, bearing:0, duration:reduced?0:1200, essential:false, maxZoom:15.5});
+  // Отступы считаем от реально видимой полосы карты: подпись карты и метки не должны липнуть к краям,
+  // а шторка не должна вписывать маршрут в 10 пикселей (иначе MapLibre уезжает в масштаб области).
+  const H = phone.clientHeight, topW = 150;
+  const bottomW = Math.min((snapY || H*0.56) + 16, H - topW - 120);
+  map.fitBounds(b, {padding:{top:topW, left:90, right:90, bottom:bottomW}, pitch:0, bearing:0, duration:reduced?0:1200, essential:false, maxZoom:15.5});
 }
 function flyPoi(i){ const p = visiblePois(state.sel)[i]; snap('peek'); if(mapOk) map.flyTo({center:p.at, zoom:16, pitch:45, duration:reduced?0:1300}); toast(p.n + (p.extra ? ' · ' + p.extra : '')); }
 
@@ -2706,7 +2722,7 @@ async function reportProblem(){ const txt = reportText();
 /* ================= СТАРТ ================= */
 // Сохранённое между сеансами (только на этом телефоне): шаблоны, недавние, визиты, отказы, включённость модулей.
 // Всё проверяется при чтении: чужое или битое отбрасывается.
-const APP_KEY = 'gis.app';
+const APP_KEY = DEMO_CLOCK && location.protocol !== 'file:' ? 'gis.app.demo' : 'gis.app';   // демо-сеанс не смешивается с живыми данными (file: — автопроверки, они живут в ?demo)
 function saveApp(){ try{ localStorage.setItem(APP_KEY, JSON.stringify({ v:1, templates: state.templates, recents: state.recents, visits: state.visits, declined: state.declined, modules: state.modules })); }catch(e){} }
 function loadApp(){ let d; try{ d = JSON.parse(localStorage.getItem(APP_KEY) || 'null'); }catch(e){ d = null; }
   if(!d || typeof d !== 'object') return;
@@ -2715,7 +2731,12 @@ function loadApp(){ let d; try{ d = JSON.parse(localStorage.getItem(APP_KEY) || 
   if(Array.isArray(d.templates)) state.templates = d.templates.filter(okT).slice(0, 20).map(t => ({ name: t.name.slice(0, 40), dest: t.dest, from: t.from === undefined ? undefined : okFrom(t.from), arrive: t.arrive == null ? null : t.arrive, mode: t.mode, reverse: !!t.reverse, days: Array.isArray(t.days) ? [...new Set(t.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a,b) => a-b) : [] }));
   if(Array.isArray(d.recents)) state.recents = d.recents.map(r => typeof r === 'string' ? { to:r, from:null } : r && typeof r.to === 'string' ? { to:r.to, from: okFrom(r.from) } : null).filter(r => r && PLACES[r.to]).slice(0, 6);
   for(const f of ['visits', 'declined']) if(d[f] && typeof d[f] === 'object') for(const [k, v] of Object.entries(d[f])) if(PLACES[k] && Number.isFinite(v)) state[f][k] = v;
-  if(d.modules && typeof d.modules === 'object') for(const [k, v] of Object.entries(d.modules)) if(k in state.modules && typeof v === 'boolean') state.modules[k] = v; }
+  if(d.modules && typeof d.modules === 'object') for(const [k, v] of Object.entries(d.modules)) if(k in state.modules && typeof v === 'boolean') state.modules[k] = v;
+  // до 0.8.13 демо писало в то же хранилище: в живом режиме демо-места не должны открываться как настоящие
+  if(!DEMO_CLOCK){ const demo = Object.keys(PLACES).filter(k => PLACES[k].demo);
+    state.recents = state.recents.filter(r => !demo.includes(r.to));
+    state.templates = state.templates.filter(t => !demo.includes(t.dest));
+    demo.forEach(k => { delete state.visits[k]; delete state.declined[k]; }); } }
 loadLive(); loadApp(); loadTrips(); loadWalks();
 for(const id in state.modules) if(!MODULES.some(m => m.id === id)) delete state.modules[id];   // следы удалённых модулей
 APP_READY = true; warmTemplates();
