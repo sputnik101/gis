@@ -277,7 +277,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.12', APP_DATE = '03.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.13', APP_DATE = '10.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1743,8 +1743,45 @@ V.route = () => {
                     : `<button class="btn w press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">Всё равно выйти сейчас</button>`)
     : `<button class="btn ${arr && v.never ? 'w' : 'p'} press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">${esc(cta)}</button>`;
   return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><div class="m">Маршрут с ориентирами</div></div>
-    ${tplFromRow()}${head}${favWalkRow()}${!o.noTarget && state.dest && !isSaved() && !v.closed ? `<div><button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button></div>` : ''}${v.closed ? closedAlt(k) : `${tripBlockCard()}<div class="steps">${steps}</div>${pois}`}
+    ${tplFromRow()}${head}${favWalkRow()}${!o.noTarget && state.dest && !v.closed ? `<div class="row" style="gap:16px;flex-wrap:wrap;margin:2px 0 6px">${!isSaved() ? `<button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button>` : ''}<button class="savebtn" onclick="go('pocket')">${ic('Флаг', 18)} План в карман</button></div>` : ''}${v.closed ? closedAlt(k) : `${tripBlockCard()}<div class="steps">${steps}</div>${pois}`}
     ${v.closed ? '' : `<div class="gobar">${goBtn}</div>`}`;   /* карточка «не у начала / нет геопозиции» — над шагами, чтобы её было видно */
+};
+/* ----- «План в карман»: маршрут текстом, чтобы идти с погашенным экраном ----- */
+function pocketPlan(){
+  if(!OPTIONS[state.sel]) return null;
+  const k = state.sel, o = OPTIONS[k], f = forecast(k), v = verdict(k), arr = arriveMode() && !o.noTarget;
+  const start = arr ? (v.plan === 'until' ? v.L : NOW) : dep();
+  return { k, o, f, v, arr, start, end: start + f.mid, latest: start + f.p95,
+    dest: state.dest ? PLACES[state.dest].name : o.name, from: originName(),
+    steps: o.legs.map((l, i) => ({ label: l.label, mins: legMin(k, i), lm: l.lm || '' })),
+    spare: arr ? state.arrive - (start + f.mid) : null };
+}
+function pocketWhen(P){ if(P.arr && P.v.plan === 'until') return 'Выйти до ' + fmtD(P.v.L); return P.start === NOW ? 'Выйти сейчас' : 'Выйти в ' + fmtD(P.start); }
+function pocketText(){
+  const P = pocketPlan(); if(!P) return '';
+  const date = new Date().toLocaleDateString('ru-RU', { day:'numeric', month:'long' });
+  const L = ['Своя ГИС · план на ' + date, pocketWhen(P) + ' · ' + P.from + ' → ' + P.dest, P.o.name];
+  P.steps.forEach(s => L.push('— ' + s.label + ' · ' + s.mins + ' мин'));
+  L.push('На месте ~' + fmtD(P.end) + (P.arr ? ', самое позднее ' + fmtD(P.latest) : ''));
+  if(P.arr && P.spare >= 0) L.push('Запас ' + dur(P.spare));
+  L.push('Ведение работает только с включённым экраном — этот план можно скопировать и идти по нему.');
+  return L.join('\n');
+}
+function copyPocket(){ const t = pocketText(); if(!t) return; copyText(t, 'План скопирован — вставь в заметки или в Зарубку', 'Скопируй план:'); }
+V.pocket = () => {
+  const P = pocketPlan();
+  if(!P) return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><h1 tabindex="-1" style="margin:0">План в карман</h1></div>
+    <div class="m" style="margin-top:12px">Сначала выбери способ — план соберётся из маршрута.</div>`;
+  const pill = P.arr ? (P.spare >= 0 ? `<span class="pill g">запас ${dur(P.spare)}</span>` : `<span class="pill r">опоздание ~${dur(-P.spare)}</span>`) : '';
+  return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><h1 tabindex="-1" style="margin:0">План в карман</h1></div>
+   <div class="sub" style="margin-top:8px">${esc(P.dest)} · ${esc(P.o.name)}</div>
+   <div class="offer"><div class="m">${P.arr && P.v.plan==='until' ? 'Выйти до' : 'Выйти'}</div><div class="big" style="font-size:30px">${P.start===NOW ? 'сейчас' : fmtD(P.start)}</div>
+     <div class="m" style="margin-top:6px">На месте ~${fmtD(P.end)}${P.arr ? ' · самое позднее ' + fmtD(P.latest) : ''}</div><div style="margin-top:8px">${pill}</div></div>
+   <button class="btn p press" onclick="copyPocket()">${ic('Флаг',18)} Скопировать план</button>
+   <div style="height:12px"></div>
+   <div class="card" style="cursor:default">${P.steps.map((s,i)=>`<div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start;${i?';margin-top:10px':''}"><span style="flex:1;min-width:0">${esc(s.label)}${s.lm?`<div class="m" style="margin-top:2px">${esc(s.lm)}</div>`:''}</span><b style="white-space:nowrap">${s.mins} мин</b></div>`).join('')}</div>
+   <div class="hint"><span aria-hidden="true">${ic('Внимание',18)}</span> <span><b>Экран можно погасить.</b> Ведение в фоне не работает — иди по плану; текст можно скопировать.</span></div>
+   <button class="btn w press" onclick="back()">Вернуться к маршруту</button>`;
 };
 // Способ сейчас не работает — сразу предложить работающие
 function closedAlt(k){ const alt = (state.mode==='walk' ? walkKeys() : goKeys()).filter(x => x !== k && !verdict(x).closed);
