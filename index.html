@@ -278,7 +278,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.15', APP_DATE = '10.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.16', APP_DATE = '11.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1046,10 +1046,26 @@ async function overpassPois(ts){
       if(t[0] === '{') return JSON.parse(t).elements.filter(e => e.tags && e.tags.name).map(e => ({ n: clean(e.tags.name), at:[e.lon, e.lat], k: e.tags.amenity === 'pharmacy' ? 'аптеки' : e.tags.amenity === 'cafe' ? 'кафе' : e.tags.amenity === 'bank' ? 'банка' : '' })); }
     catch(e){} finally{ clearTimeout(to); } }
   return null; }
-async function addLandmarks(turns){ const ts = turns.filter(t => !t.lm).slice(0, 30); if(!ts.length) return false;
+async function addLandmarks(turns, start){ const ts = turns.filter(t => !t.lm).slice(0, 30); if(!ts.length) return false;
   const pois = (await localPois(ts.map(t => t[3]))) || (await overpassPois(ts)); if(!pois) return false;
-  for(const t of ts){ let best = null, bd = 36; for(const p of pois){ const d = dist(t[3], p.at); if(d < bd){ bd = d; best = p; } }
-    t.lm = 1; if(best){ t[2] = 'у ' + (best.k ? best.k + ' ' : '') + '«' + best.n + '»' + (t[4] !== t[1] ? ', на ' + t[4] : ''); t[4] = '«' + best.n + '»'; } }
+  const W = p => [p[0] * Math.cos(p[1] * Math.PI / 180) * 111320, p[1] * 111320];   // градусы → метры (х, у)
+  let prev = start;
+  for(const t of ts){ const A = W(t[3]), P = prev ? W(prev) : null;
+    const ax = P ? A[0] - P[0] : 0, ay = P ? A[1] - P[1] : 0, al = Math.hypot(ax, ay) || 1;
+    let best = null, bs = Infinity;
+    for(const p of pois){ const d = dist(t[3], p.at); if(d > 45) continue;
+      let side = '', along = 0;
+      if(P && al > 1){ const vx = W(p.at)[0] - A[0], vy = W(p.at)[1] - A[1];
+        along = (vx * ax + vy * ay) / al;                       // + — после поворота, − — на подходе
+        if(along > 8 || along < -50) continue;
+        const cross = (ax * vy - ay * vx) / al;                 // + — слева по ходу, − — справа
+        if(Math.abs(cross) > 3) side = cross > 0 ? 'слева' : 'справа'; }
+      const kind = /^(аптеки|банка|кафе|почты|пекарни)$/.test(p.k) ? 0 : p.k ? 4 : 8;
+      const s = d + kind + Math.abs(along + 10) * 0.25;
+      if(s < bs){ bs = s; best = { p, side }; } }
+    t.lm = 1;
+    if(best){ t[2] = 'у ' + (best.p.k ? best.p.k + ' ' : '') + '«' + best.p.n + '»' + (best.side ? ' (' + best.side + ')' : '') + (t[4] !== t[1] ? ', на ' + t[4] : ''); t[4] = '«' + best.p.n + '»'; }
+    prev = t[3]; }
   return true; }
 
 /* ----- Метро: Дейкстра по станциям (станция = линия + место) ----- */
@@ -1100,7 +1116,7 @@ async function buildLiveRoute(k, A){
     LIVE.ver++; SYNC_KEY = null;
     // ориентиры у поворотов — фоном: пришли — маршрут обновится сам
     const legsT = [R.walk, R.metro && R.metro.w1, R.metro && R.metro.w2].filter(w => w && w.turns && w.turns.length);
-    if(legsT.length) addLandmarks(legsT.flatMap(w => w.turns)).then(ok => { if(ok){ saveLive(); LIVE.ver++; SYNC_KEY = null; if(state.dest === k && !trip.on && ['compare', 'route'].includes(state.view)) render(); } }).catch(() => {});
+    if(legsT.length) Promise.all(legsT.map(w => addLandmarks(w.turns, w.coords[0]))).then(rs => { const ok = rs.some(Boolean); if(ok){ saveLive(); LIVE.ver++; SYNC_KEY = null; if(state.dest === k && !trip.on && ['compare', 'route'].includes(state.view)) render(); } }).catch(() => {});
     return R; })();
   LIVE.pending[pk] = run; try{ return await run; } finally{ delete LIVE.pending[pk]; } }
 const liveRoute = (k, o = originPt()) => { if(!o) return null; const r = LIVE.routes[k + '|' + sigOf(o)]; return r && Date.now() - r.at <= (r.exact === false ? INEXACT_TTL : ROUTE_TTL) ? r : null; };
