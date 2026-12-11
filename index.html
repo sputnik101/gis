@@ -278,7 +278,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.17', APP_DATE = '11.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.18', APP_DATE = '11.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1123,6 +1123,21 @@ function nearStations(p){ const xs = MET.s.map(s => ({ i:s.i, d:dist(p, s.at) })
   // узел пересадки целиком: если в список попала одна его станция, добавляем остальные (иначе путь «вошёл — и сразу переход»)
   for(const x of pick.slice()) for(const e of MET.adj[x.i]) if(e.tr && !have.has(e.to)){ have.add(e.to); pick.push({ i:e.to, d:dist(p, MET.s[e.to].at) }); }
   return pick; }
+/* ----- Выходы из метро: в тайлах есть входы метро (subway_entrance); берём тот, что ближе к человеку/цели ----- */
+const EXIT_TILES = {};
+function tileExits(x, y){ const key = x + '/' + y;
+  return EXIT_TILES[key] || (EXIT_TILES[key] = (async () => { const r = await fetch('map/tiles/14/' + key + '.pbf'); if(r.status === 404) return [];
+    if(!r.ok) throw new Error('кусочек не открылся'); const n = 2 ** 14;
+    return mvtLayer(await r.arrayBuffer(), 'poi').filter(f => f.props.class === 'entrance' && f.props.subclass === 'subway_entrance').map(f => {
+      const lon = (x + f.x) / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + f.y) / n))) * 180 / Math.PI;
+      return [+lon.toFixed(5), +lat.toFixed(5)]; }); })()
+    .catch(e => { delete EXIT_TILES[key]; throw e; })); }
+async function exitsNear(p){ const n = 2 ** 14, r = p[1] * Math.PI / 180, x = Math.floor((p[0] + 180) / 360 * n), y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n), ts = [];
+  for(const dx of [-1,0,1]) for(const dy of [-1,0,1]) ts.push(tileExits(x + dx, y + dy));
+  try{ return (await Promise.all(ts)).flat(); }catch(e){ return []; } }
+async function stationExit(st, target){ const es = await exitsNear(st); let best = st, bd = dist(target, st);   // ближайший выход к человеку/цели, иначе сама станция
+  for(const e of es){ if(dist(st, e) > 420) continue; const d = dist(target, e); if(d < bd){ bd = d; best = e; } }
+  return best; }
 
 /* ----- Построить маршрут до места k от точки A (асинхронно, результат — в LIVE.routes['k|откуда']) ----- */
 async function buildLiveRoute(k, A){
@@ -1132,11 +1147,13 @@ async function buildLiveRoute(k, A){
     const B = PLACES[k].at, direct = dist(A, B), R = { v: METRO_VER, from: sigOf(A), at: Date.now(), exact:true };
     const nA = nearStations(A), nB = nearStations(B);
     if(!nA.length && direct > 50000){ R.none = 'Это далеко от Москвы — маршрут отсюда не построить'; LIVE.routes[pk] = R; LIVE.ver++; SYNC_KEY = null; return R; }
-    const [tA, tB] = await Promise.all([walkTable(A, nA.map(x => MET.s[x.i].at)), walkTable(B, nB.map(x => MET.s[x.i].at))]);
+    const exA = {}, exB = {};
+    await Promise.all([...nA.map(async x => { exA[x.i] = await stationExit(MET.s[x.i].at, A); }), ...nB.map(async x => { exB[x.i] = await stationExit(MET.s[x.i].at, B); })]);
+    const [tA, tB] = await Promise.all([walkTable(A, nA.map(x => exA[x.i])), walkTable(B, nB.map(x => exB[x.i]))]);
     const wFrom = {}, wTo = {}; nA.forEach((x, j) => wFrom[x.i] = tA.m[j] / WALK_MPM); nB.forEach((x, j) => wTo[x.i] = tB.m[j] / WALK_MPM);
     const mp = direct > 900 ? metroPath(wFrom, wTo) : null;
     if(mp && mp.segs.some(s => !s.transfer)){
-      const [w1, w2] = await Promise.all([walkPath(A, MET.s[mp.first].at), walkPath(MET.s[mp.last].at, B)]);
+      const [w1, w2] = await Promise.all([walkPath(A, exA[mp.first] || MET.s[mp.first].at), walkPath(exB[mp.last] || MET.s[mp.last].at, B)]);
       R.metro = { w1, w2, segs: mp.segs }; R.exact = R.exact && w1.exact && w2.exact; }
     { const w = await walkPath(A, B); R.walk = w; if(!R.metro) R.exact = R.exact && w.exact; }   // пешком — всегда, даже если идти больше трёх часов
     await Promise.all([R.walk, R.metro && R.metro.w1, R.metro && R.metro.w2].filter(Boolean).map(async w => {
