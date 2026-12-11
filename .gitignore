@@ -1,1 +1,3 @@
 tests/mutants/
+tools/*.osm.pbf
+__pycache__/

@@ -278,7 +278,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.18', APP_DATE = '11.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.19', APP_DATE = '11.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1138,13 +1138,29 @@ async function exitsNear(p){ const n = 2 ** 14, r = p[1] * Math.PI / 180, x = Ma
 async function stationExit(st, target){ const es = await exitsNear(st); let best = st, bd = dist(target, st);   // ближайший выход к человеку/цели, иначе сама станция
   for(const e of es){ if(dist(st, e) > 420) continue; const d = dist(target, e); if(d < bd){ bd = d; best = e; } }
   return best; }
+/* ----- Входы в дома: срез OSM (data/entrances.json), грузится по требованию ----- */
+let ENT_LIST = null, ENT_P = null;
+function entrancesLoad(){ if(ENT_LIST) return Promise.resolve(ENT_LIST);
+  if(!ENT_P) ENT_P = fetch('data/entrances.json').then(r => r.ok ? r.json() : []).then(a => ENT_LIST = Array.isArray(a) ? a : []).catch(() => ENT_LIST = []);
+  return ENT_P; }
+const ENT_NAME = { 0:'главный вход', 1:'вход', 2:'подъезд', 3:'служебный вход', 4:'вход в магазин', 5:'вход', 6:'гараж', 7:'вход', 8:'второй вход', 9:'офисный вход', 10:'калитка', 11:'парковка' };
+const entName = c => ENT_NAME[c] || 'вход';
+async function entranceNear(p, r = 80){ await entrancesLoad(); if(!ENT_LIST.length) return null;
+  const kx = Math.cos(p[1] * Math.PI / 180) * 111320, ky = 111320; let best = null, bd = r * r;
+  for(const e of ENT_LIST){ const dx = (e[0] - p[0]) * kx, dy = (e[1] - p[1]) * ky, d = dx*dx + dy*dy; if(d < bd){ bd = d; best = e; } }
+  return best; }
+async function entranceSide(at){ const t = await roadsNear(at); if(!t || !t.streets.length) return '';
+  let bd = Infinity; for(const l of t.streets) for(let i = 1; i < l.length; i++){ const d = segNear(at, l[i-1], l[i])[0]; if(d < bd) bd = d; }
+  return bd > 22 ? 'со двора' : bd < 12 ? 'с улицы' : ''; }
 
 /* ----- Построить маршрут до места k от точки A (асинхронно, результат — в LIVE.routes['k|откуда']) ----- */
 async function buildLiveRoute(k, A){
   if(!A || !isLive(k)) return null; const pk = k + '|' + sigOf(A);
   if(LIVE.pending[pk]) return LIVE.pending[pk];
   const run = (async () => {
-    const B = PLACES[k].at, direct = dist(A, B), R = { v: METRO_VER, from: sigOf(A), at: Date.now(), exact:true };
+    const B0 = PLACES[k].at, ent = await entranceNear(B0), B = ent ? [ent[0], ent[1]] : B0;
+    const direct = dist(A, B), R = { v: METRO_VER, from: sigOf(A), at: Date.now(), exact:true, entrance:null };
+    if(ent){ const side = await entranceSide(B); R.entrance = { at:B, type:ent[2], note:'Вход — ' + entName(ent[2]) + (side ? ', ' + side : '') }; }
     const nA = nearStations(A), nB = nearStations(B);
     if(!nA.length && direct > 50000){ R.none = 'Это далеко от Москвы — маршрут отсюда не построить'; LIVE.routes[pk] = R; LIVE.ver++; SYNC_KEY = null; return R; }
     const exA = {}, exB = {};
@@ -1355,7 +1371,7 @@ function liveOptions(k){
     const last = MET.s[rideSegs[rideSegs.length - 1].st.slice(-1)[0]];
     legs.push({ type:'wait', kind:'Подъём', model:'exit', station: last.n, at: last.at, lo:1, hi:3, label:'Подъём в город', lm:'' });
     const w2m = M.w2.m + ((M.w2.profile && M.w2.profile.penM) || 0);
-    legs.push(wl(w2m, { coords: M.w2.coords, turns: M.w2.turns || [], len: M.w2.m, label:'Пешком до места', walkNote: (M.w2.profile && M.w2.profile.note) || '', lm: pl ? String(pl.pin || '') : '', tip:'Ты на месте' }));
+    legs.push(wl(w2m, { coords: M.w2.coords, turns: M.w2.turns || [], len: M.w2.m, label:'Пешком до места', walkNote: (M.w2.profile && M.w2.profile.note) || '', lm: (R.entrance && R.entrance.note) || (pl ? String(pl.pin || '') : ''), tip:'Ты на месте' }));
     const tr = M.segs.filter(s => s.transfer).length;
     o.live = Object.assign({ name:'Метро', ico:'Метро', bg:'#E3EBFD', fg:'#2E6FE6', price:'', purpose:'go', order:1,
       detail: (tr ? 'пересадок: ' + tr : 'без пересадок') + approx, legs }, LIVE_COMMON); }
