@@ -278,7 +278,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.16', APP_DATE = '11.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.17', APP_DATE = '11.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1020,6 +1020,33 @@ async function yardShare(c){   // доля пути не у улицы и не �
       let ok = false; for(const l of t.streets){ for(let m = 1; m < l.length; m++) if(segNear(p, l[m-1], l[m])[0] < 20){ ok = true; break; } if(ok) break; }
       if(!ok && !t.parks.some(r => inRing(p, r))) yard++; } }
   return n ? yard / n : null; }
+/* ----- Пешеходный профиль: лестницы, подземные переходы, покрытие — из своей карты ----- */
+const WALK_TILES = {};
+function tileWalk(x, y){ const key = x + '/' + y;
+  return WALK_TILES[key] || (WALK_TILES[key] = (async () => { const r = await fetch('map/tiles/14/' + key + '.pbf'); if(r.status === 404) return [];
+    if(!r.ok) throw new Error('кусочек не открылся'); const n = 2 ** 14;
+    const ll2 = q => [(x + q[0]) / n * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + q[1]) / n))) * 180 / Math.PI];
+    return mvtGeom(await r.arrayBuffer(), ['transportation']).filter(f => f.type === 2 && ['footway','steps','pedestrian','path','corridor'].includes(f.props.subclass))
+      .map(f => ({ props:f.props, parts:f.parts.map(pt => pt.map(ll2)) })); })()
+    .catch(e => { delete WALK_TILES[key]; throw e; })); }
+async function walkNear(p){ const n = 2 ** 14, r = p[1] * Math.PI / 180, x = Math.floor((p[0] + 180) / 360 * n), y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n), ts = [];
+  for(const dx of [-1,0,1]) for(const dy of [-1,0,1]) ts.push(tileWalk(x + dx, y + dy));
+  return (await Promise.all(ts)).flat(); }
+function nearestWalk(p, fs){ let best = null, bd = 12;
+  for(const f of fs) for(const part of f.parts) for(let i = 1; i < part.length; i++){ const d = segNear(p, part[i-1], part[i])[0]; if(d < bd){ bd = d; best = f.props; } }
+  return best; }
+async function walkProfile(coords){ if(!coords || coords.length < 2) return null;
+  let steps = 0, tunnel = 0, unpaved = 0, ramp = 0, runs = 0, inStep = false;
+  for(let i = 1; i < coords.length; i++){ const a = coords[i-1], b = coords[i], d = dist(a, b), k = Math.max(1, Math.ceil(d / 12));
+    for(let j = 0; j < k; j++){ const p = [a[0] + (b[0]-a[0]) * j / k, a[1] + (b[1]-a[1]) * j / k]; let f = null;
+      try{ f = nearestWalk(p, await walkNear(p)); }catch(e){ return null; }
+      const w = d / k; if(!f){ inStep = false; continue; }
+      if(f.subclass === 'steps'){ steps += w; if(!inStep){ runs++; inStep = true; } } else inStep = false;
+      if(f.brunnel === 'tunnel') tunnel += w;
+      if(f.surface === 'unpaved') unpaved += w;
+      if(f.ramp) ramp += w; } }
+  const note = []; if(runs) note.push('лестницы: ' + runs); if(tunnel > 15) note.push('подземный переход'); if(unpaved > 40) note.push('~' + Math.round(unpaved / 10) * 10 + ' м по грунту'); if(ramp > 15) note.push('пандус');
+  return { stepsM:Math.round(steps), tunnelM:Math.round(tunnel), unpavedM:Math.round(unpaved), rampM:Math.round(ramp), runs, penM: steps * 0.6 + unpaved * 0.05, note: note.join(' · ') }; }
 const POI_OK = new Set(['shop','grocery','clothing_store','fast_food','cafe','restaurant','bar','bakery','pharmacy','bank','post','alcohol_shop','hairdresser','cinema','theatre','museum','library','place_of_worship','hospital','doctors','dentist','beer']);
 const POI_KIND = { pharmacy:'аптеки', cafe:'кафе', bank:'банка', post:'почты', bakery:'пекарни' };
 const POI_TILES = {};   // z14 x/y → обещание списка точек (один раз на кусочек)
@@ -1112,6 +1139,8 @@ async function buildLiveRoute(k, A){
       const [w1, w2] = await Promise.all([walkPath(A, MET.s[mp.first].at), walkPath(MET.s[mp.last].at, B)]);
       R.metro = { w1, w2, segs: mp.segs }; R.exact = R.exact && w1.exact && w2.exact; }
     { const w = await walkPath(A, B); R.walk = w; if(!R.metro) R.exact = R.exact && w.exact; }   // пешком — всегда, даже если идти больше трёх часов
+    await Promise.all([R.walk, R.metro && R.metro.w1, R.metro && R.metro.w2].filter(Boolean).map(async w => {
+      try{ const p = await walkProfile(w.coords); if(p) w.profile = p; }catch(e){} }));
     LIVE.routes[pk] = R; saveLive();
     LIVE.ver++; SYNC_KEY = null;
     // ориентиры у поворотов — фоном: пришли — маршрут обновится сам
@@ -1297,6 +1326,7 @@ function liveOptions(k){
   const wl = (m, extra) => { const t = m / WALK_MPM; return Object.assign({ type:'walk', lo: +(t * 0.92).toFixed(1), hi: +(t * 1.12 + 0.5).toFixed(1) }, extra); };
   if(R.metro){ const M = R.metro, rideSegs = M.segs.filter(s => !s.transfer), first = MET.s[rideSegs[0].st[0]], legs = [];
     legs.push(wl(M.w1.m, { coords: M.w1.coords, turns: M.w1.turns || [], len: M.w1.m, label:'Пешком до м. ' + first.n, lm: R.exact ? '' : 'Путь по улицам не загрузился — время примерное', tip:'м. ' + first.n }));
+    { const l1 = legs[legs.length-1], p1 = M.w1.profile; if(p1){ if(p1.penM && M.w1.m){ const k1 = (M.w1.m + p1.penM) / M.w1.m; l1.lo = +(l1.lo * k1).toFixed(1); l1.hi = +(l1.hi * k1).toFixed(1); } l1.walkNote = p1.note; } }
     legs.push({ type:'wait', kind:'Подожди', model:'board', station: first.n, at: first.at, lo:1, hi:4, label:'Вход, платформа и поезд', lm:'' });
     let rides = 0;
     M.segs.forEach((s, j) => {
@@ -1307,13 +1337,14 @@ function liveOptions(k){
         label:'Метро до ' + last.n + ' · ' + stops(st.length - 1), lm: ln[1] }); });
     const last = MET.s[rideSegs[rideSegs.length - 1].st.slice(-1)[0]];
     legs.push({ type:'wait', kind:'Подъём', model:'exit', station: last.n, at: last.at, lo:1, hi:3, label:'Подъём в город', lm:'' });
-    legs.push(wl(M.w2.m, { coords: M.w2.coords, turns: M.w2.turns || [], len: M.w2.m, label:'Пешком до места', lm: pl ? String(pl.pin || '') : '', tip:'Ты на месте' }));
+    const w2m = M.w2.m + ((M.w2.profile && M.w2.profile.penM) || 0);
+    legs.push(wl(w2m, { coords: M.w2.coords, turns: M.w2.turns || [], len: M.w2.m, label:'Пешком до места', walkNote: (M.w2.profile && M.w2.profile.note) || '', lm: pl ? String(pl.pin || '') : '', tip:'Ты на месте' }));
     const tr = M.segs.filter(s => s.transfer).length;
     o.live = Object.assign({ name:'Метро', ico:'Метро', bg:'#E3EBFD', fg:'#2E6FE6', price:'', purpose:'go', order:1,
       detail: (tr ? 'пересадок: ' + tr : 'без пересадок') + approx, legs }, LIVE_COMMON); }
-  if(R.walk){ const t = R.walk.m / WALK_MPM;
+  if(R.walk){ const wm = R.walk.m + ((R.walk.profile && R.walk.profile.penM) || 0), t = wm / WALK_MPM;
     o.livewalk = Object.assign({ name:'Пешком', ico:'Пешком', bg:'#EEF8D2', fg:'#4F690B', price:'', purpose:'go', order:2, cta:'Пошли', stopLabel:'Закончить путь', endToast:'Путь закончен',
-      detail: kmText(R.walk.m) + (t >= 180 ? ' · больше трёх часов' : '') + (R.walk.exact ? '' : ' · время примерное'), legs:[wl(R.walk.m, { coords: R.walk.coords, turns: R.walk.turns || [], len: R.walk.m, label:'Пешком до места', lm: R.walk.exact ? '' : 'Путь по улицам не загрузился — время примерное', tip:'Ты на месте' })] },
+      detail: kmText(R.walk.m) + (t >= 180 ? ' · больше трёх часов' : '') + (R.walk.exact ? '' : ' · время примерное'), legs:[wl(wm, { coords: R.walk.coords, turns: R.walk.turns || [], len: R.walk.m, label:'Пешком до места', walkNote: (R.walk.profile && R.walk.profile.note) || '', lm: R.walk.exact ? '' : 'Путь по улицам не загрузился — время примерное', tip:'Ты на месте' })] },
       LIVE_COMMON, { delayWhy:'если задержишься', tail:[0.01, 1, 4] }); }
   return o; }
 registerModule({ id:'live', group:'mode', live:true, icon:'Пин', name:'Маршруты по Москве', desc:'Метро и пешком до любого места — по карте OpenStreetMap', where:'Способы для мест из поиска', on:true,
@@ -1740,7 +1771,7 @@ V.route = () => {
   let t = start;
   const icon = l => ic(l.type==='walk' ? 'Пешком' : l.type==='metro' ? 'Метро' : l.type==='wait' ? (l.model==='exit' ? 'Эскалатор' : 'Песочные часы') : ICON[o.legIco] ? o.legIco : 'Машина', 16);
   const steps = o.legs.map((l,i) => { const mid = legMin(k,i); const s = `<div class="st ${l.type==='metro'?'metro':''}"><div class="dot" aria-hidden="true" style="${l.type==='metro'?'background:var(--metro3);color:#fff':''}">${icon(l)}</div>
-     <div class="tx"><b>${esc(l.label)}</b><div class="m">${fmt(t)} · ~${mid} мин${l.lo!==l.hi?' (обычно ' + stepRange(l, mid) + ')':''}</div> ${collect('stepHints', legView(k, l), t).map(h => `<div class="lm${h.warn?' w':''}"><span aria-hidden="true">${icn(h.icon, 16)}</span> ${esc(h.text)}</div>`).join('')}${l.lm?`<div class="lm${l.warn?' w':''}"><span aria-hidden="true">${ic(l.warn?'Внимание':'Пин', 16)}</span> ${esc(l.lm)}</div>`:''}</div></div>`; t += mid; return s; }).join('');
+     <div class="tx"><b>${esc(l.label)}</b><div class="m">${fmt(t)} · ~${mid} мин${l.lo!==l.hi?' (обычно ' + stepRange(l, mid) + ')':''}</div> ${collect('stepHints', legView(k, l), t).map(h => `<div class="lm${h.warn?' w':''}"><span aria-hidden="true">${icn(h.icon, 16)}</span> ${esc(h.text)}</div>`).join('')}${l.lm?`<div class="lm${l.warn?' w':''}"><span aria-hidden="true">${ic(l.warn?'Внимание':'Пин', 16)}</span> ${esc(l.lm)}</div>`:''}${l.walkNote?`<div class="lm"><span aria-hidden="true">${ic('Пешком', 16)}</span> ${esc(l.walkNote)}</div>`:''}</div></div>`; t += mid; return s; }).join('');
   const vp = visiblePois(k);
   const pois = vp.length ? `<div class="m" style="margin:4px 0 4px">По пути</div><div class="pois">${vp.map((p,i)=>`<button class="poi press" onclick="flyPoi(${i})"><div class="e" aria-hidden="true">${icn(p.e, 22)}</div><b>${esc(p.n)}</b><span>${esc(p.d)}${p.extra ? ' · ' + esc(p.extra) : ''}</span></button>`).join('')}</div>` : '';
   let head;
@@ -2630,12 +2661,12 @@ function update(dt){
       if(!reduced){ phone.classList.add('shake'); setTimeout(()=>phone.classList.remove('shake'),500); } say('Следующая — ' + lastSt + ', выходи'); }
     alert = rest<=1;
     html = `<div class="k">Метро · следующая ${next}</div><div class="h">${rest<=1 ? 'Следующая — ' + lastSt + ', выходи' : 'Выходить через ' + stops(rest)}</div>
-      <div class="stations" aria-hidden="true">${Array.from({length:n},(_,i)=>`<i class="${i<passed?'f':''}"></i>`).join('')}</div>${l.lm?`<div class="lmk"><span aria-hidden="true">${ic(l.warn?'Внимание':'Пин', 16)}</span> ${esc(l.lm)}</div>`:''}${modHints(li)}`;
+      <div class="stations" aria-hidden="true">${Array.from({length:n},(_,i)=>`<i class="${i<passed?'f':''}"></i>`).join('')}</div>${l.lm?`<div class="lmk"><span aria-hidden="true">${ic(l.warn?'Внимание':'Пин', 16)}</span> ${esc(l.lm)}</div>`:''}${l.walkNote?`<div class="lmk"><span aria-hidden="true">${ic('Пешком', 16)}</span> ${esc(l.walkNote)}</div>`:''}${modHints(li)}`;
   } else {
     const mleft = Math.max(1, Math.ceil(lm*(1-f)));
     const kind = l.kind || KIND[l.type] || 'Шаг';
     const wait = trip.real && trip.nogps ? `<div class="lmk w"><span aria-hidden="true">${ic('Внимание', 16)}</span> Жду геопозицию — пока её нет, ведение стоит на месте</div>` : '';
-    html = `<div class="k">${kind} · ${mleft}&nbsp;мин</div><div class="h">${esc(l.label)}</div>${wait}${guideHints(li, l, f)}${l.lm?`<div class="lmk"><span aria-hidden="true">${ic(l.warn?'Внимание':'Пин', 16)}</span> ${esc(l.lm)}</div>`:''}${modHints(li)}`;
+    html = `<div class="k">${kind} · ${mleft}&nbsp;мин</div><div class="h">${esc(l.label)}</div>${wait}${guideHints(li, l, f)}${l.lm?`<div class="lmk"><span aria-hidden="true">${ic(l.warn?'Внимание':'Пин', 16)}</span> ${esc(l.lm)}</div>`:''}${l.walkNote?`<div class="lmk"><span aria-hidden="true">${ic('Пешком', 16)}</span> ${esc(l.walkNote)}</div>`:''}${modHints(li)}`;
   }
   if(html !== trip.lastHtml){ const g = document.getElementById('gtop'); g.className = 'gtop' + (alert?' alert':''); g.innerHTML = html; trip.lastHtml = html; }
   if(trip.lastLeg!==li){ trip.lastLeg=li; say(l.label);
