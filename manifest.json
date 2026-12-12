@@ -1,0 +1,21 @@
+{
+  "name": "Своя ГИС — навигатор для пеших",
+  "short_name": "Своя ГИС",
+  "description": "Пешеходный навигатор: маршруты, ориентиры у поворотов, входы в дома и ответ «успею ли».",
+  "lang": "ru",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#F3F2EE",
+  "theme_color": "#6C6CF0",
+  "categories": ["navigation", "travel"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
