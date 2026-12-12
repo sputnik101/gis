@@ -272,7 +272,7 @@ h1{text-wrap:balance}
       </div>
       <div id="ggoal" class="pill" hidden style="margin-top:8px"></div>
       <div style="height:12px"></div>
-      <button class="btn w press" id="stopBtn" onclick="endTrip()">Завершить поездку</button>
+      <button class="btn w press" id="stopBtn" onclick="endTrip()">Завершить маршрут</button>
     </div>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -286,7 +286,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.22', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.23', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -681,7 +681,7 @@ registerModule({
 // ---- Мой темп (калибровка): после поездки — один короткий вопрос; ответы подстраивают прогноз под человека.
 // Первая поездка — «Как ты обычно ходишь?», дальше — «Что-то задержало?». Всё хранится только на телефоне.
 registerModule({
-  id:'pace', service:true, icon:'Шаги', name:'Мой темп', desc:'Прогноз подстраивается под тебя по ответам после поездок', where:'Один вопрос после поездки', on:true,
+  id:'pace', service:true, icon:'Шаги', name:'Мой темп', desc:'Прогноз подстраивается под тебя по ответам после маршрутов', where:'Один вопрос после маршрута', on:true,
   schema:{ asked:false, n:[0, 100000, 0], walkK:[0.5, 2, 1], boardK:[0.5, 2, 1], exitK:[0.5, 2, 1] },   // ядро проверяет сохранённое по этой схеме
   data(){ return this.store.get(); },
   legFactor(l){ const d = this.data(); return l.type==='walk' ? d.walkK : l.model==='board' ? d.boardK : l.model==='exit' ? d.exitK : 1; },
@@ -700,14 +700,14 @@ registerModule({
     if(!d.asked){ d.walkK = ids.includes('slow') ? 1.15 : ids.includes('fast') ? 0.88 : 1; d.asked = true;
       lines.push(d.walkK===1 ? 'Пешком — как у всех' : 'Пешком — на ' + pct(d.walkK) + '% ' + (d.walkK>1 ? 'дольше' : 'быстрее')); }
     else { d.n++;
-      if(ids.includes('ok')){ for(const k of ['walkK','boardK','exitK']) d[k] = Math.round((d[k] + (1 - d[k]) * 0.2) * 100) / 100; lines.push('Прогноз оставляю — он совпал с поездкой'); }
+      if(ids.includes('ok')){ for(const k of ['walkK','boardK','exitK']) d[k] = Math.round((d[k] + (1 - d[k]) * 0.2) * 100) / 100; lines.push('Прогноз оставляю — он совпал с маршрутом'); }
       if(ids.includes('walk')){ d.walkK = Math.min(1.4, Math.round(d.walkK * 1.05 * 100) / 100); lines.push('Пешком закладываю чуть больше времени'); }
       if(ids.includes('wait') || ids.includes('full')){ d.boardK = Math.min(2, Math.round(d.boardK * 1.15 * 100) / 100); lines.push('Ожидание поезда — с запасом'); }
       if(ids.includes('escal')){ d.exitK = Math.min(2, Math.round(d.exitK * 1.2 * 100) / 100); lines.push('Подъём из метро — с запасом на очередь'); } }
     this.store.set(d);
-    return { title:'Учёл — прогноз точнее', lines, foot: d.n ? 'Учтено поездок: ' + d.n : 'Дальше спрошу коротко после поездок' }; },
+    return { title:'Учёл — прогноз точнее', lines, foot: d.n ? 'Учтено маршрутов: ' + d.n : 'Дальше спрошу коротко после маршрутов' }; },
   settings(){ const d = this.data(), f = k => k===1 ? 'как в прогнозе' : (k>1 ? '+' : '−') + Math.round(Math.abs(k-1)*100) + '%';
-    return { rows:[['Пешком', f(d.walkK)], ['Ожидание поезда', f(d.boardK)], ['Подъём из метро', f(d.exitK)], ['Учтено поездок', String(d.n)]],
+    return { rows:[['Пешком', f(d.walkK)], ['Ожидание поезда', f(d.boardK)], ['Подъём из метро', f(d.exitK)], ['Учтено маршрутов', String(d.n)]],
       note:'Данные — только на этом телефоне. Выключишь модуль — прогноз станет общим, данные останутся.', reset:true }; }
 });
 // ---- Погода в пути. В приложении данные — из погодного сервиса; в прототипе: дождь сегодня 8:40–13:00
@@ -1543,13 +1543,13 @@ const delBtn = (fn, label) => `<button class="del press" aria-label="${esc(label
 function recentRow(r, i){ const p = PLACES[r.to]; if(!p) return '';
   return `<div class="lrw"><button class="lrow press" onclick="openRecent(${i})"><div class="ico" aria-hidden="true">${ic('История')}</div><div class="tx"><b>${p.name}</b><div class="m">${p.live ? esc(fromLabel(r.from)) + ' → сюда' : p.sub}</div></div></button>${delBtn('delRecent(' + i + ')', 'Удалить из истории: ' + (p.pin || ''))}</div>`; }
 V.home = () => {
-  if(!state.templates.length && !state.recents.length) return `<h1 class="sr" tabindex="-1">Куда едем?</h1>${pendingTripCard()}${tripsRow()}`;
+  if(!state.templates.length && !state.recents.length) return `<h1 class="sr" tabindex="-1">Куда идём?</h1>${pendingTripCard()}${tripsRow()}`;
   const T = state.templates.map((t,i) => `<div class="lrw"><button class="lrow press${t.reverse ? ' muted' : ''}" onclick="useTemplate(${i})"><div class="ico" aria-hidden="true">${ic(t.name==='Работа'?'Работа':t.reverse?'Дом':'Звезда')}</div>
       <div class="tx"><b>${esc(t.name)}</b><div class="m">${t.reverse ? PLACES[t.dest].name + ' → сюда · строится позже' : (isLive(t.dest) ? esc(fromName(tplFrom(t))) : 'Отсюда') + ' → ' + PLACES[t.dest].name}${t.arrive!=null ? ' · к ' + fmtD(t.arrive) : ''}${t.days && t.days.length ? ' · ' + daysText(t.days) : ''}</div></div>
       <div class="r">${t.reverse ? '' : tplTime(t)}</div></button>${delBtn('delTemplate(' + i + ')', 'Удалить маршрут «' + t.name + '»')}</div>`).join('');
   const R = state.recents.map(recentRow).join('');
-  return `<h1 class="sr" tabindex="-1">Куда едем?</h1>${pendingTripCard()}${homeCards()}
-    ${T ? `<div class="sec">Мои маршруты</div>${T}` : ''}${tripsRow()}${R ? `<div class="sec row" style="justify-content:space-between;align-items:center"><span>Недавние</span><button class="mlink" aria-label="Очистить все недавние" onclick="clearRecents()">Очистить всё</button></div>${R}` : ''}`;
+  return `<h1 class="sr" tabindex="-1">Куда идём?</h1>${pendingTripCard()}${homeCards()}
+    ${T ? `<div class="sec">Сохранённые</div>${T}` : ''}${tripsRow()}${R ? `<div class="sec row" style="justify-content:space-between;align-items:center"><span>Недавние</span><button class="mlink" aria-label="Очистить все недавние" onclick="clearRecents()">Очистить всё</button></div>${R}` : ''}`;
 };
 function delTemplate(i){ const t = state.templates[i]; if(!t) return; state.templates.splice(i, 1); render(); toast('Маршрут «' + t.name + '» удалён'); say('Маршрут удалён'); }
 function delRecent(i){ if(!state.recents[i]) return; state.recents.splice(i, 1); render(); if(state.view === 'home') snapFor('home'); toast('Удалено из истории'); }
@@ -1689,7 +1689,7 @@ V.compare = () => {
   ${late}
   ${keys.length ? keys.map(k=>card(k, k===best && !allLate)).join('') : liveCtx() ? '' : `<div class="offer"><div class="t">Нет включённых способов</div><div class="m" style="margin:4px 0 12px">${walkMode ? 'Для прогулок нужен способ передвижения' : 'Включи хотя бы один способ передвижения'}</div>${offerModes(walkMode ? 'walk' : 'go')}</div>`}
   ${w}
-  <div class="note">${DEMO_CLOCK ? 'Время, цены и ориентиры в прототипе примерные.' : 'Время примерное.'} «Самое позднее» — так в 19 поездках из 20.</div>`;
+  <div class="note">${DEMO_CLOCK ? 'Время, цены и ориентиры в прототипе примерные.' : 'Время примерное.'} «Самое позднее» — так в 19 маршрутах из 20.</div>`;
 };
 // Пустое состояние: предложить включить выключенные способы, которые дают такие варианты
 function offerModes(purpose){
@@ -1833,7 +1833,7 @@ V.route = () => {
   const far = arr && v.plan==='until' && v.spare >= 60;
   const goBtn = far
     ? `<div class="m" style="margin-bottom:10px">Выходить в ${fmtD(v.L)} — открой маршрут ближе к выходу</div>`
-      + (DEMO_CLOCK ? `<button class="btn p press" id="goBtn" onclick="startTrip(true)">Демо: проиграть поездку</button>`
+      + (DEMO_CLOCK ? `<button class="btn p press" id="goBtn" onclick="startTrip(true)">Демо: проиграть маршрут</button>`
                     : `<button class="btn w press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">Всё равно выйти сейчас</button>`)
     : `<button class="btn ${arr && v.never ? 'w' : 'p'} press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">${esc(cta)}</button>`;
   return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><div class="m">Маршрут с ориентирами</div></div>
@@ -1934,8 +1934,8 @@ V.done = () => {
   return `<div class="done-art" aria-hidden="true"><i class="c1"></i><i class="c2"></i><i class="c3"></i><div class="flag">${ic(o.noTarget ? 'Лист' : 'Флаг', 28)}</div></div>
    <h1 tabindex="-1">${o.noTarget ? 'Прогулка позади' : 'Ты на месте в ' + fmt(at)}</h1>
    <div class="sub">${sub}</div>
-   ${trip.logged && !o.noTarget ? `<div class="m" style="margin-top:6px">Прогноз — ${Math.round(trip.logged.plan)} мин, вышло ${Math.round(trip.logged.fact)} мин · записал в «Мои поездки»</div>` : ''}
-   ${offer ? `<div class="offer"><div class="t">Ездишь сюда регулярно?</div><div class="m" style="margin:4px 0 12px">Сохрани маршрут — в следующий раз он будет в одно касание</div>
+   ${trip.logged && !o.noTarget ? `<div class="m" style="margin-top:6px">Прогноз — ${Math.round(trip.logged.plan)} мин, вышло ${Math.round(trip.logged.fact)} мин · записал в «Мои маршруты»</div>` : ''}
+   ${offer ? `<div class="offer"><div class="t">Ходишь сюда регулярно?</div><div class="m" style="margin:4px 0 12px">Сохрани маршрут — в следующий раз он будет в одно касание</div>
      <div class="row"><button class="chip on press" onclick="go('save')">Сохранить</button><button class="chip press" onclick="state.declined[state.dest]=1;render()">Не сейчас</button></div></div>` : ''}
    ${o.noTarget ? walkDoneCard() : ''}${offer ? '' : afterTripCards()}
    <div hidden><div class="t">Как прошло?</div><div class="m" style="margin:4px 0 12px">Ответ уточнит прогноз для этого маршрута</div>
@@ -2151,7 +2151,7 @@ function openPendingTrip(){ const s = state.pendingTrip; if(!s) return; clearTri
   SYNC_KEY = null; syncCtx(); if(!OPTIONS[s.sel]){ toast('Способ недоступен — выбери другой'); state.view = 'compare'; render(); return; }
   state.history = []; state.view = 'route'; render('in'); snapFor('route'); showRoute(s.sel); fitAll(); }
 function pendingTripCard(){ const s = state.pendingTrip; if(!s) return '';
-  return `<div class="offer"><div class="t">Поездка не закончена</div><div class="m" style="margin:4px 0 12px">${esc((PLACES[s.dest] || {}).name || '')}${s.startAt ? ' · начата в ' + fmt(s.startAt % DAY) : ''}</div>
+  return `<div class="offer"><div class="t">Маршрут не закончен</div><div class="m" style="margin:4px 0 12px">${esc((PLACES[s.dest] || {}).name || '')}${s.startAt ? ' · начат в ' + fmt(s.startAt % DAY) : ''}</div>
     <div class="row" style="flex-wrap:wrap"><button class="chip on press" onclick="openPendingTrip()">Открыть маршрут</button><button class="chip press" onclick="clearTripSnap();render()">Забыть</button></div></div>`; }
 // Верхняя панель: поиск («Куда?» или выбранное место) и модули; на главном — «Погулять рядом»
 function renderTop(){
@@ -2409,7 +2409,7 @@ const MOSCOW = [37.6176, 55.7558];
 function showHome(){ clearRoute(); if(!mapOk) return;
   // шторка на главном может занимать половину — точку «Ты здесь» поднимаем в видимую часть карты
   const pad = (state.templates.length || state.recents.length || TRIPS.length) ? Math.max(140, snaps().half - 140) : 0;
-  const fly = (c, z) => map.flyTo({ center:c, zoom:z, pitch:0, bearing:0, padding: pad ? { bottom: pad + 16 } : undefined, duration:reduced?0:1200, essential:false });
+  const fly = (c, z) => map.flyTo({ center:c, zoom:z, pitch:0, bearing:0, padding:{ top:0, right:0, bottom: pad ? pad + 16 : 0, left:0 }, duration:reduced?0:1200, essential:false });
   if(DEMO_CLOCK){ addMarker(pinEl(startName(),'dark'), startPt()); fly(startPt(), 13.6); return; }
   const h = hereAt();
   if(h){ addMarker(pinEl('Ты здесь','dark'), h); fly(h, 14.5); }
@@ -2763,7 +2763,7 @@ function finish(){ const wasReal = trip.real; trip.walked = null;
   if(state.dest) state.visits[state.dest] = (state.visits[state.dest]||0) + 1;
   state.history=[]; state.view='done'; render('in'); snap('half'); if(mapOk) map.easeTo({pitch:30, zoom:16, bearing:0, duration:reduced?0:1300}); }
 // Подпись кнопки остановки: пешком — «Закончить путь», прогулка — «Закончить прогулку» (задаёт способ, stopLabel)
-const stopLabel = () => (trip.o && trip.o.stopLabel) || 'Завершить поездку';
+const stopLabel = () => (trip.o && trip.o.stopLabel) || 'Завершить маршрут';
 // «Завершить» — в два нажатия, чтобы случайный тап не обрывал поездку
 function endTrip(){
   const b = document.getElementById('stopBtn');
@@ -2771,7 +2771,7 @@ function endTrip(){
     b.dataset.armed = performance.now(); b.textContent = 'Точно? Нажми ещё раз'; clearTimeout(endTrip._t);
     endTrip._t = setTimeout(()=>{ b.dataset.armed=''; b.textContent=stopLabel(); }, 3000); return; }
   clearTimeout(endTrip._t); stopTrip(); document.getElementById('clock').textContent = fmt(NOW);
-  state.history = trip.hist || ['home']; state.view='route'; render('back'); snap('half'); fitAll(); toast((trip.o && trip.o.endToast) || 'Поездка завершена'); }
+  state.history = trip.hist || ['home']; state.view='route'; render('back'); snap('half'); fitAll(); toast((trip.o && trip.o.endToast) || 'Маршрут завершён'); }
 
 /* ================= ЖУРНАЛ ПОЕЗДОК =================
    Настоящие поездки с ведением по GPS, доведённые до конца: прогноз и как вышло, по отрезкам. Только на этом телефоне, последние 50.
@@ -2788,7 +2788,7 @@ function logTrip(){ const o = trip.o, fact = (Date.now() - trip.t0) / 60000; if(
     return { type: l.type, model: l.model || '', plan: (trip.plan0 || trip.legs)[i], fact: s != null && e != null && e >= s ? r1(e - s) : null, gps: ((trip.legFix || [])[i] || 0) >= 3 }; });
   const pm = paceMod(), wk = pm && usable(pm) ? pm.data().walkK : 1;
   const e = { at: Date.now(), start: trip.startAt, to: (PLACES[state.dest] || {}).name || o.name, from: state.from ? (state.from.home ? 'Дом' : state.from.name) : '',
-    mode: o.name, plan: trip.plan0 ? trip.plan0.reduce((a, b) => a + b, 0) : trip.total, fact: r1(fact), legs, wk };
+    mode: o.name, kind: o.noTarget ? 'прогулка' : (o.legs.every(l => l.type === 'walk') ? 'пеший маршрут' : 'поездка'), plan: trip.plan0 ? trip.plan0.reduce((a, b) => a + b, 0) : trip.total, fact: r1(fact), legs, wk };
   // что обещали на выходе: «самое позднее», цель «Прибыть к», «выйди до»; что вышло: пришёл во сколько, уложился ли
   const fc = trip.fc || {}; if(fc.p95){ const end = trip.startAt + fact, goal = fc.goal != null ? (fc.goal - trip.startAt > 720 ? fc.goal - DAY : fc.goal) : null;
     Object.assign(e, { mid: fc.mid, p95: fc.p95, p95raw: fc.p95raw, word: fc.word, tm: fc.tm, goal: fc.goal, until: fc.until, end: r1(end),
@@ -2803,12 +2803,18 @@ function calibrateWalk(){ const pm = paceMod(); if(!PACE_AUTO || !pm || !usable(
   const d = pm.data(); d.walkK = Math.min(1.4, Math.max(0.7, Math.round(median(rs) * 100) / 100)); pm.store.set(d); }
 // итог для главного и экрана журнала
 function tripsSummary(){ const n = TRIPS.length; if(!n) return '';
-  if(n < 3) return 'Поездок: ' + n + (PACE_AUTO ? ' — с трёх прогноз начнёт подстраиваться под тебя' : '');
+  if(n < 3) return 'Маршрутов: ' + n + (PACE_AUTO ? ' — с трёх прогноз начнёт подстраиваться под тебя' : '');
   const rs = TRIPS.slice(-10).map(t => t.fact / t.plan), r = median(rs), dm = Math.round(median(TRIPS.slice(-10).map(t => Math.abs(t.fact - t.plan))));
   if(Math.abs(r - 1) < 0.07) return 'Прогноз обычно точен: ±' + Math.max(1, dm) + ' мин';
   return 'Обычно ты добираешься на ' + Math.round(Math.abs(r - 1) * 100) + '% ' + (r > 1 ? 'дольше' : 'быстрее') + ' прогноза' + (PACE_AUTO ? ' — прогноз подстраивается' : ''); }
 const tripDiff = t => { const d = Math.round(t.fact - t.plan); return Math.abs(d) <= 1 ? ['точно', 'g'] : d > 0 ? ['+' + d + ' мин', 'a'] : ['−' + (-d) + ' мин', 'g']; };
 const tripWhen = t => { const d = new Date(t.at); return DAYS[(d.getDay() + 6) % 7] + ' ' + d.getDate() + '.' + String(d.getMonth() + 1).padStart(2, '0') + ' · ' + fmt(((Math.round(t.start) % DAY) + DAY) % DAY); };
+function tripKind(t){ if(t.kind) return t.kind;
+  if(/гул/i.test(t.mode || '')) return 'прогулка';
+  const legs = t.legs || [];
+  if(!legs.length) return /пеш/i.test(t.mode || '') ? 'пеший маршрут' : 'поездка';
+  if(legs.every(l => l.type === 'walk')) return 'пеший маршрут';
+  return 'поездка'; }
 /* Итоги недели: что обещали и что вышло — короткий текст, тестер пересылает его в Telegram */
 const LEG_KIND = { walk:'пешком', board:'вход и ожидание поезда', ride:'в поезде', transfer:'пересадки', exit:'подъём в город' };
 function weekText(now = Date.now()){ const wk = TRIPS.filter(t => now - t.at <= 7 * 864e5); if(!wk.length) return '';
@@ -2818,28 +2824,28 @@ function weekText(now = Date.now()){ const wk = TRIPS.filter(t => now - t.at <= 
   const kinds = {}; for(const t of wk) for(const l of t.legs || []){ if(l.fact == null || !(l.plan > 0) || (l.type === 'walk' && l.gps === false)) continue;
     const key = l.type === 'walk' ? 'walk' : l.model || l.type; if(!LEG_KIND[key]) continue; const k = kinds[key] || (kinds[key] = { n:0, plan:0, fact:0 }); k.n++; k.plan += l.plan; k.fact += l.fact; }
   const lines = ['Своя ГИС ' + APP_VERSION + ' · итоги недели ' + d(now - 6 * 864e5) + '–' + d(now),
-    'Поездок с ведением: ' + wk.length,
-    P.length ? 'Уложились в «самое позднее»: ' + P.filter(t => t.in95).length + ' из ' + P.length : '«Самое позднее» в записях нет (поездки до 0.8.11)',
+    'Маршрутов с ведением: ' + wk.length,
+    P.length ? 'Уложились в «самое позднее»: ' + P.filter(t => t.in95).length + ' из ' + P.length : '«Самое позднее» в записях нет (маршруты до 0.8.11)',
     G.length ? 'Успел к цели «Прибыть к»: ' + G.filter(t => t.onGoal).length + ' из ' + G.length + (lateLeft.length ? ' · вышел позже «выйди до»: ' + lateLeft.length + ' раз' : '') : '',
     'Факт против прогноза: обычно ' + sg(median(diffs)) + ' мин, хуже всего ' + sg(worst.fact - worst.plan) + ' мин (' + worst.to + ', ' + tripWhen(worst) + ')',
     Object.keys(kinds).length ? 'По шагам (факт − план): ' + Object.entries(kinds).map(([k, v]) => LEG_KIND[k] + ' ' + sg(v.fact - v.plan) + ' мин на ' + v.n).join('; ') : '',
-    'Поездки:'].concat(wk.map(t => '· ' + tripWhen(t) + ' ' + (t.from ? t.from + ' → ' : '→ ') + t.to + ' · ' + t.mode.toLowerCase() + ' · прогноз ' + Math.round(t.plan) + (t.p95 ? ' (до ' + t.p95 + ')' : '') + ', вышло ' + Math.round(t.fact) + (t.in95 === false ? ' — дольше «самого позднего»' : '') + (t.onGoal === false ? ' — опоздал к цели' : '')));
+    'Маршруты:'].concat(wk.map(t => '· ' + tripWhen(t) + ' ' + (t.from ? t.from + ' → ' : '→ ') + t.to + ' · ' + (tripKind(t) === 'пеший маршрут' ? 'пеший маршрут' : tripKind(t) === 'прогулка' ? 'прогулка' : t.mode.toLowerCase()) + ' · прогноз ' + Math.round(t.plan) + (t.p95 ? ' (до ' + t.p95 + ')' : '') + ', вышло ' + Math.round(t.fact) + (t.in95 === false ? ' — дольше «самого позднего»' : '') + (t.onGoal === false ? ' — опоздал к цели' : '')));
   return lines.filter(Boolean).join('\n'); }
-async function shareWeek(){ const txt = weekText(); if(!txt){ toast('За неделю поездок с ведением нет'); return; }
+async function shareWeek(){ const txt = weekText(); if(!txt){ toast('За неделю маршрутов с ведением нет'); return; }
   try{ if(navigator.share){ await navigator.share({ text: txt }); return; } }catch(e){ if(e && e.name === 'AbortError') return; }
   try{ await navigator.clipboard.writeText(txt); toast('Итоги скопированы — вставь в сообщение'); }
   catch(e){ prompt('Скопируй итоги недели:', txt); } }
-function tripsRow(){ return TRIPS.length ? `<div class="sec">Мои поездки</div><button class="lrow press" onclick="go('trips')"><div class="ico" aria-hidden="true">${ic('История')}</div>
-  <div class="tx"><b>Как прошли поездки</b><div class="m">${esc(tripsSummary())}</div></div><div class="r">${TRIPS.length}</div></button>` : ''; }
+function tripsRow(){ return TRIPS.length ? `<div class="sec">Мои маршруты</div><button class="lrow press" onclick="go('trips')"><div class="ico" aria-hidden="true">${ic('История')}</div>
+  <div class="tx"><b>Как прошли маршруты</b><div class="m">${esc(tripsSummary())}</div></div><div class="r">${TRIPS.length}</div></button>` : ''; }
 function clearTrips(b){ if(!b.dataset.armed){ b.dataset.armed = '1'; b.textContent = 'Точно? Нажми ещё раз'; setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Очистить журнал'; }, 3000); return; }
   TRIPS = []; saveTrips(); toast('Журнал очищен'); back(); }
-V.trips = () => `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><h1 tabindex="-1" style="margin:0">Мои поездки</h1></div>
+V.trips = () => `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><h1 tabindex="-1" style="margin:0">Мои маршруты</h1></div>
   <div class="sub" style="margin-top:8px">${esc(tripsSummary())}</div>
-  ${TRIPS.slice().reverse().map(t => { const [dw, cls] = tripDiff(t);
+  ${TRIPS.slice().reverse().map(t => { const [dw, cls] = tripDiff(t), kind = tripKind(t), mode = kind === 'пеший маршрут' ? 'пеший маршрут' : kind === 'прогулка' ? 'прогулка' : t.mode.toLowerCase();
     return `<div class="lrow"><div class="ico" aria-hidden="true">${ic(/метро/i.test(t.mode) ? 'Метро' : 'Пешком')}</div><div class="tx"><b>${esc((t.from ? t.from + ' → ' : '→ ') + t.to)}</b>
-      <div class="m">${esc(tripWhen(t))} · ${esc(t.mode.toLowerCase())} · прогноз ${Math.round(t.plan)}${t.p95 ? ' (до ' + t.p95 + ')' : ''}, вышло ${Math.round(t.fact)} мин${t.onGoal === false ? ' · опоздал к цели' : ''}</div></div><span class="pill ${cls}">${dw}</span></div>`; }).join('')}
+      <div class="m">${esc(tripWhen(t))} · ${esc(mode)} · прогноз ${Math.round(t.plan)}${t.p95 ? ' (до ' + t.p95 + ')' : ''}, вышло ${Math.round(t.fact)} мин${t.onGoal === false ? ' · опоздал к цели' : ''}</div></div><span class="pill ${cls}">${dw}</span></div>`; }).join('')}
   <button class="btn press" style="margin-top:12px" onclick="shareWeek()">${ic('Флаг', 18)} Итоги недели</button>
-  <div class="note" style="margin-top:12px">Записываются поездки с ведением по GPS, пройденные до конца: прогноз, «самое позднее», цель и как вышло. Хранится только на этом телефоне; «Итоги недели» — короткий текст, чтобы переслать.</div>
+  <div class="note" style="margin-top:12px">Записываются маршруты с ведением по GPS, пройденные до конца: прогноз, «самое позднее», цель и как вышло. Хранится только на этом телефоне; «Итоги недели» — короткий текст, чтобы переслать.</div>
   <button class="btn w press" style="margin-top:8px" onclick="clearTrips(this)">Очистить журнал</button>`;
 
 /* ================= ПРОГУЛКИ: история (для новых направлений) и любимые ================= */
@@ -2882,7 +2888,7 @@ function reportText(){ const d = new Date(), pl = state.dest && PLACES[state.des
   if(pl || liveWalk()) L.push('Откуда: ' + (state.from ? (state.from.home ? 'дом' : state.from.name) : 'где я сейчас'));
   if(o) L.push('Способ: ' + o.name);
   if(trip.on) L.push('Ведение: ' + (trip.real ? 'по GPS' : 'по времени') + ' · отрезок ' + ((trip.li || 0) + 1) + ' из ' + (trip.o ? trip.o.legs.length : '?') + (trip.off ? ' · сошёл с маршрута' : ''));
-  const t = TRIPS[TRIPS.length - 1]; if(t) L.push('Последняя поездка: ' + t.to + ' · прогноз ' + Math.round(t.plan) + ', вышло ' + Math.round(t.fact) + ' мин');
+  const t = TRIPS[TRIPS.length - 1]; if(t) L.push('Последний маршрут: ' + t.to + ' · прогноз ' + Math.round(t.plan) + ', вышло ' + Math.round(t.fact) + ' мин');
   L.push('Геопозиция: ' + (GEO.denied ? 'запрещена' : GEO.pos ? 'есть, точность ' + Math.round(GEO.acc || 0) + ' м, ' + Math.round((Date.now() - GEO.at) / 1000) + ' с назад' : 'нет') + ' · примерно ' + r3(GEO.pos || hereAt()));
   L.push('Карта: ' + (mapOk ? MAP_SRC : 'не загрузилась'));
   if(ERRS.length) L.push('Ошибки: ' + ERRS.join(' | '));

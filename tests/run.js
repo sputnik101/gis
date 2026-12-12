@@ -152,7 +152,7 @@ test('после первой поездки — «Как ты обычно хо
 test('дальше — «Что-то задержало?»: несколько причин, «Всё как обычно» исключает остальные', async p => {
   await tripDone(p, 'metro'); await p.evaluate(() => document.querySelector('[data-c=usual]').click());
   await tripDone(p, 'metro');
-  return p.evaluate(() => { const offer = document.body.innerText.includes('Ездишь сюда регулярно?') && !document.body.innerText.includes('Что-то задержало?');
+  return p.evaluate(() => { const offer = document.body.innerText.includes('Ходишь сюда регулярно?') && !document.body.innerText.includes('Что-то задержало?');
     [...document.querySelectorAll('button')].find(b => b.textContent === 'Не сейчас').click();   // одна карточка за раз: сначала предложение сохранить
     const q = offer && document.body.innerText.includes('Что-то задержало?');
     document.querySelector('[data-c=wait]').click(); document.querySelector('[data-c=escal]').click();
@@ -342,7 +342,7 @@ test('первая поездка «к 9:00» — одна карточка (в�
   await p.evaluate(() => { restart(); openPlace('baum'); go('compare'); state.timeMode='arrive'; state.arrive=540; render(); pick('metro'); return startTrip(true); });
   await p.waitForTimeout(300); await p.evaluate(() => { trip.t = trip.total; }); await p.waitForTimeout(1200);
   const t = await txt(p);
-  return (t.includes('Как ты обычно ходишь?') && !t.includes('Ездишь сюда регулярно?')) || 'карточки: ' + t.slice(0, 200);
+  return (t.includes('Как ты обычно ходишь?') && !t.includes('Ходишь сюда регулярно?')) || 'карточки: ' + t.slice(0, 200);
 });
 test('шаблоны, недавние и модули переживают перезагрузку; битая запись не ломает запуск', async p => {
   await p.evaluate(() => { state.templates.push({ name:'Работа', dest:'baum', arrive:540, mode:'metro' }); state.recents = [{ to:'baum', from:null }]; setMod('coffee', true); });
@@ -844,7 +844,7 @@ test('журнал поездок: настоящая поездка запис�
   await one(); await one();
   const r = await p.evaluate(() => { restart(); const home = document.body.innerText; go('trips'); const list = document.body.innerText;
     return { home, list, wk: paceMod().data().walkK, n: TRIPS.length, saved: JSON.parse(localStorage.getItem('gis.trips')).length }; });
-  const ok = /Прогноз — \d+\sмин, вышло \d+\sмин/.test(a.done) && /Мои поездки/.test(home1) && /Поездок: 1/.test(home1) && !/с трёх прогноз/.test(home1)
+  const ok = /Прогноз — \d+\sмин, вышло \d+\sмин/.test(a.done) && /Мои маршруты/.test(home1) && /Маршрутов: 1/.test(home1) && !/с трёх прогноз/.test(home1)
     && r.n === 3 && r.saved === 3 && /на 20% дольше/.test(r.home) && /прогноз \d+( \(до \d+\))?, вышло \d+\sмин/.test(r.list) && r.wk === 1 && !/подстраивается/.test(r.home);   /* неделя наблюдения: темп сам не подстраивается */
   return ok || JSON.stringify({ done: a.done.slice(0, 300), home1: home1.slice(0, 300), r: Object.assign(r, { home: r.home.slice(0, 400), list: r.list.slice(0, 500) }) }); });
 
@@ -1198,7 +1198,7 @@ test('журнал недели: «самое позднее», цель и «в
   go('trips'); const list = document.body.innerText; await shareWeek();
   const ok = a.p95 >= a.mid && a.goal === 540 && a.tm === 'arrive' && a.in95 === true && a.onGoal === true && typeof a.until === 'number' && typeof a.leftLate === 'number'
     && b.in95 === false && b.onGoal === false
-    && /Поездок с ведением: 3/.test(txt) && /Уложились в «самое позднее»: 1 из 2/.test(txt) && /Успел к цели «Прибыть к»: 1 из 2/.test(txt) && /По шагам/.test(txt) && /пешком/.test(txt) && /Старое место/.test(txt) && /дольше «самого позднего»/.test(txt)
+    && /Маршрутов с ведением: 3/.test(txt) && /Уложились в «самое позднее»: 1 из 2/.test(txt) && /Успел к цели «Прибыть к»: 1 из 2/.test(txt) && /По шагам/.test(txt) && /пешком/.test(txt) && /Старое место/.test(txt) && /дольше «самого позднего»/.test(txt)
     && /Итоги недели/.test(list) && /\(до \d+\)/.test(list) && copied === txt;
   return ok || JSON.stringify({ a: [a.mid, a.p95, a.goal, a.in95, a.onGoal, a.until, a.leftLate, a.end], b: [b.fact, b.p95, b.in95, b.onGoal, b.end], txt, copied: copied.length }); }));
 
