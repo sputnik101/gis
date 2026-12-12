@@ -286,7 +286,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.24', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.25', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1161,6 +1161,46 @@ async function entranceSide(at){ const t = await roadsNear(at); if(!t || !t.stre
   let bd = Infinity; for(const l of t.streets) for(let i = 1; i < l.length; i++){ const d = segNear(at, l[i-1], l[i])[0]; if(d < bd) bd = d; }
   return bd > 22 ? 'со двора' : bd < 12 ? 'с улицы' : ''; }
 
+/* ----- Переходы, светофоры и освещение: срез OSM (data/crossings.json, lamps.json, unlit.json) ----- */
+let CROSS_LIST = null, LAMP_LIST = null, UNLIT_LIST = null, PATH_P = null;
+function pathLayerLoad(){
+  if(PATH_P) return PATH_P;
+  const get = u => fetch(u).then(r => r.ok ? r.json() : []).catch(() => []);
+  PATH_P = Promise.all([get('data/crossings.json'), get('data/lamps.json'), get('data/unlit.json')])
+    .then(([c, l, u]) => { CROSS_LIST = Array.isArray(c) ? c : []; LAMP_LIST = Array.isArray(l) ? l : []; UNLIT_LIST = Array.isArray(u) ? u : []; })
+    .catch(() => { CROSS_LIST = []; LAMP_LIST = []; UNLIT_LIST = []; });
+  return PATH_P;
+}
+const routeBox = (coords, r = 25) => { let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for(const p of coords){ if(p[0]<x0)x0=p[0]; if(p[0]>x1)x1=p[0]; if(p[1]<y0)y0=p[1]; if(p[1]>y1)y1=p[1]; }
+  const dy = r / 111320, dx = r / (111320 * Math.cos((y0 + y1) / 2 * Math.PI / 180));
+  return [x0-dx, y0-dy, x1+dx, y1+dy]; };
+function routeDist(coords, p){ let best = Infinity;
+  for(let i = 1; i < coords.length; i++){ const d = segNear(p, coords[i-1], coords[i])[0]; if(d < best) best = d; }
+  return best; }
+function wayDist(w, p){ let best = Infinity;
+  for(let i = 1; i < w.length; i++){ const d = segNear(p, w[i-1], w[i])[0]; if(d < best) best = d; }
+  return best; }
+async function pathNote(coords){
+  if(!coords || coords.length < 2) return '';
+  await pathLayerLoad();
+  const bb = routeBox(coords, 25); let n = 0, sig = 0, unmarked = 0, lamps = 0, unlit = 0;
+  for(const c of CROSS_LIST){ if(c[0] < bb[0] || c[0] > bb[2] || c[1] < bb[1] || c[1] > bb[3]) continue;
+    if(routeDist(coords, [c[0], c[1]]) <= 14){ n++; if(c[2] === 0) sig++; else if(c[2] === 2) unmarked++; } }
+  for(const l of LAMP_LIST){ if(l[0] < bb[0] || l[0] > bb[2] || l[1] < bb[1] || l[1] > bb[3]) continue;
+    if(routeDist(coords, l) <= 18) lamps++; }
+  for(const w of UNLIT_LIST){ if(!w || w.length < 2) continue;
+    let hit = false; for(let i = 0; i < w.length && !hit; i++) if(routeDist(coords, w[i]) <= 12) hit = true;
+    if(!hit) for(const p of coords) if(wayDist(w, p) <= 12){ hit = true; break; }
+    if(hit) unlit++; }
+  const bits = [];
+  if(n) bits.push('переходов: ' + n + (sig ? ', со светофором: ' + sig : ''));
+  if(unmarked) bits.push('без разметки: ' + unmarked);
+  if(unlit) bits.push(unlit > 1 ? 'неосвещённые участки' : 'неосвещённый участок');
+  else if(lamps) bits.push('фонари: ' + lamps);
+  return bits.join(' · ');
+}
+
 /* ----- Построить маршрут до места k от точки A (асинхронно, результат — в LIVE.routes['k|откуда']) ----- */
 async function buildLiveRoute(k, A){
   if(!A || !isLive(k)) return null; const pk = k + '|' + sigOf(A);
@@ -1181,7 +1221,8 @@ async function buildLiveRoute(k, A){
       R.metro = { w1, w2, segs: mp.segs }; R.exact = R.exact && w1.exact && w2.exact; }
     { const w = await walkPath(A, B); R.walk = w; if(!R.metro) R.exact = R.exact && w.exact; }   // пешком — всегда, даже если идти больше трёх часов
     await Promise.all([R.walk, R.metro && R.metro.w1, R.metro && R.metro.w2].filter(Boolean).map(async w => {
-      try{ const p = await walkProfile(w.coords); if(p) w.profile = p; }catch(e){} }));
+      try{ const p = await walkProfile(w.coords); if(p) w.profile = p; }catch(e){}
+      try{ w.pathNote = await pathNote(w.coords); }catch(e){} }));
     LIVE.routes[pk] = R; saveLive();
     LIVE.ver++; SYNC_KEY = null;
     // ориентиры у поворотов — фоном: пришли — маршрут обновится сам
@@ -1367,7 +1408,7 @@ function liveOptions(k){
   const wl = (m, extra) => { const t = m / WALK_MPM; return Object.assign({ type:'walk', lo: +(t * 0.92).toFixed(1), hi: +(t * 1.12 + 0.5).toFixed(1) }, extra); };
   if(R.metro){ const M = R.metro, rideSegs = M.segs.filter(s => !s.transfer), first = MET.s[rideSegs[0].st[0]], legs = [];
     legs.push(wl(M.w1.m, { coords: M.w1.coords, turns: M.w1.turns || [], len: M.w1.m, label:'Пешком до м. ' + first.n, lm: R.exact ? '' : 'Путь по улицам не загрузился — время примерное', tip:'м. ' + first.n }));
-    { const l1 = legs[legs.length-1], p1 = M.w1.profile; if(p1){ if(p1.penM && M.w1.m){ const k1 = (M.w1.m + p1.penM) / M.w1.m; l1.lo = +(l1.lo * k1).toFixed(1); l1.hi = +(l1.hi * k1).toFixed(1); } l1.walkNote = p1.note; } }
+    { const l1 = legs[legs.length-1], p1 = M.w1.profile; if(p1 && p1.penM && M.w1.m){ const k1 = (M.w1.m + p1.penM) / M.w1.m; l1.lo = +(l1.lo * k1).toFixed(1); l1.hi = +(l1.hi * k1).toFixed(1); } l1.walkNote = [p1 && p1.note, M.w1.pathNote].filter(Boolean).join(' · '); }
     legs.push({ type:'wait', kind:'Подожди', model:'board', station: first.n, at: first.at, lo:1, hi:4, label:'Вход, платформа и поезд', lm:'' });
     let rides = 0;
     M.segs.forEach((s, j) => {
@@ -1379,13 +1420,13 @@ function liveOptions(k){
     const last = MET.s[rideSegs[rideSegs.length - 1].st.slice(-1)[0]];
     legs.push({ type:'wait', kind:'Подъём', model:'exit', station: last.n, at: last.at, lo:1, hi:3, label:'Подъём в город', lm:'' });
     const w2m = M.w2.m + ((M.w2.profile && M.w2.profile.penM) || 0);
-    legs.push(wl(w2m, { coords: M.w2.coords, turns: M.w2.turns || [], len: M.w2.m, label:'Пешком до места', walkNote: (M.w2.profile && M.w2.profile.note) || '', lm: (R.entrance && R.entrance.note) || (pl ? String(pl.pin || '') : ''), tip:'Ты на месте' }));
+    legs.push(wl(w2m, { coords: M.w2.coords, turns: M.w2.turns || [], len: M.w2.m, label:'Пешком до места', walkNote: [M.w2.profile && M.w2.profile.note, M.w2.pathNote].filter(Boolean).join(' · '), lm: (R.entrance && R.entrance.note) || (pl ? String(pl.pin || '') : ''), tip:'Ты на месте' }));
     const tr = M.segs.filter(s => s.transfer).length;
     o.live = Object.assign({ name:'Метро', ico:'Метро', bg:'#E3EBFD', fg:'#2E6FE6', price:'', purpose:'go', order:1,
       detail: (tr ? 'пересадок: ' + tr : 'без пересадок') + approx, entrance: R.entrance || null, legs }, LIVE_COMMON); }
   if(R.walk){ const wm = R.walk.m + ((R.walk.profile && R.walk.profile.penM) || 0), t = wm / WALK_MPM;
     o.livewalk = Object.assign({ name:'Пешком', ico:'Пешком', bg:'#EEF8D2', fg:'#4F690B', price:'', purpose:'go', order:2, cta:'Пошли', stopLabel:'Закончить путь', endToast:'Путь закончен',
-      detail: kmText(R.walk.m) + (t >= 180 ? ' · больше трёх часов' : '') + (R.walk.exact ? '' : ' · время примерное'), entrance: R.entrance || null, legs:[wl(wm, { coords: R.walk.coords, turns: R.walk.turns || [], len: R.walk.m, label:'Пешком до места', walkNote: (R.walk.profile && R.walk.profile.note) || '', lm: R.walk.exact ? '' : 'Путь по улицам не загрузился — время примерное', tip:'Ты на месте' })] },
+      detail: kmText(R.walk.m) + (t >= 180 ? ' · больше трёх часов' : '') + (R.walk.exact ? '' : ' · время примерное'), entrance: R.entrance || null, legs:[wl(wm, { coords: R.walk.coords, turns: R.walk.turns || [], len: R.walk.m, label:'Пешком до места', walkNote: [R.walk.profile && R.walk.profile.note, R.walk.pathNote].filter(Boolean).join(' · '), lm: R.walk.exact ? '' : 'Путь по улицам не загрузился — время примерное', tip:'Ты на месте' })] },
       LIVE_COMMON, { delayWhy:'если задержишься', tail:[0.01, 1, 4] }); }
   return o; }
 registerModule({ id:'live', group:'mode', live:true, icon:'Пин', name:'Маршруты по Москве', desc:'Метро и пешком до любого места — по карте OpenStreetMap', where:'Способы для мест из поиска', on:true,

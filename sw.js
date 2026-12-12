@@ -1,6 +1,6 @@
-/* Service worker «Своей ГИС»: оболочка приложения офлайн, карта — по мере просмотра.
+/* Service worker «Дойдуки»: оболочка приложения офлайн, карта — по мере просмотра.
    Версию менять вместе с APP_VERSION: старые кеши удаляются при активации. */
-const V = '0.8.24';
+const V = '0.8.25';
 const SHELL = 'gis-shell-' + V;
 const RUNTIME = 'gis-runtime-' + V;
 const INDEX = new URL('index.html', self.registration.scope).href;
@@ -9,6 +9,7 @@ const SHELL_URLS = [
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css',
   'data/entrances.json', 'data/metro-moscow.json', 'data/metro-transfers.json',
+  'data/crossings.json', 'data/lamps.json', 'data/unlit.json',
   'data/metro-cars.json', 'data/moscow-green.json', 'data/moscow-route.json',
   'map/style.json',
   'map/sprites/ofm.json', 'map/sprites/ofm.png', 'map/sprites/ofm@2x.json', 'map/sprites/ofm@2x.png'
