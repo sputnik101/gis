@@ -286,7 +286,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.25', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.26', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -502,8 +502,25 @@ function collect(hook, ...args){ const out = [];
     for(const x of r){ const v = SHAPE[hook](x); if(v) out.push(v); } }
   return out.slice(0, LIMIT[hook]); }
 // Прогноз: множитель шага от всех модулей; только числа 0,5–3
+const SEASON_LABEL = ['Зима','Зима','Весна','Весна','Весна','Лето','Лето','Лето','Осень','Осень','Осень','Зима'];
+const SEASON_WALK = [1.18,1.14,1.07,1.04,1.01,1.00,1.00,1.00,1.03,1.07,1.13,1.16];
+let SEASON_CACHE = null, SEASON_KEY = '';
+function seasonInfo(now = new Date()){
+  const key = now.getFullYear() + '-' + now.getMonth() + '-' + now.getDate();
+  if(SEASON_CACHE && SEASON_KEY === key) return SEASON_CACHE;
+  const m = now.getMonth(), doy = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 864e5);
+  const decl = 23.44 * Math.sin(2 * Math.PI * (284 + doy) / 365) * Math.PI / 180;
+  const lat = 55.75 * Math.PI / 180, cosH = Math.max(-1, Math.min(1, -Math.tan(lat) * Math.tan(decl)));
+  const daylight = 2 * Math.acos(cosH) * 180 / Math.PI / 15, noon = 12.5;
+  const sunrise = noon - daylight / 2, sunset = noon + daylight / 2, t = now.getHours() * 60 + now.getMinutes();
+  SEASON_KEY = key;
+  SEASON_CACHE = { key: ['winter','winter','spring','spring','spring','summer','summer','summer','autumn','autumn','autumn','winter'][m],
+    label: SEASON_LABEL[m], walk: SEASON_WALK[m], sunrise, sunset, dark: t < sunrise || t >= sunset };
+  return SEASON_CACHE;
+}
 function legFactor(l){ let k = 1;
   for(const m of activeModules()) if(typeof m.legFactor === 'function'){ const v = Number(call(m, 'legFactor', [l])); if(Number.isFinite(v) && v > 0) k *= v; }
+  if(l.type === 'walk' && !DEMO_CLOCK) k *= seasonInfo().walk;   // сезонная поправка: лёд, слякоть, листья, жара
   return Math.min(3, Math.max(0.5, k)); }
 // Шаг для модуля — копия с ключом способа k: модуль не может испортить данные маршрута
 // where: 'route' — экран маршрута, 'guide' — ведение в пути
@@ -1846,6 +1863,19 @@ function setTimeMode(m){ const dr = state.draft; if(dr.mode===m) return; const t
   render(); }
 function setTime(t){ if(arriveMode()) state.arrive = t; else state.depart = t; render(); }
 
+function seasonHint(o){
+  if(DEMO_CLOCK) return '';
+  const s = seasonInfo(), bits = [];
+  if(s.key === 'winter') bits.push('Зима: пешком на ' + Math.round((s.walk - 1) * 100) + '% дольше');
+  if(s.key === 'autumn') bits.push('Осень: мокрые листья, пешком на ' + Math.round((s.walk - 1) * 100) + '% дольше');
+  if(s.key === 'spring' && s.walk > 1.02) bits.push('Весна: слякоть, пешком на ' + Math.round((s.walk - 1) * 100) + '% дольше');
+  const unlit = (o.legs || []).some(l => l.walkNote && /неосвещён/.test(l.walkNote));
+  if(s.dark){
+    bits.push(NOW >= s.sunset ? 'Уже темно' : 'Темнеет в ' + fmt(s.sunset));
+    if(unlit) bits.push('На пути неосвещённый участок — держись светофорных переходов');
+  }
+  return bits.length ? `<div class="hint"><span aria-hidden="true">${ic('Внимание', 18)}</span> <span>${esc(bits.join('. '))}.</span></div>` : '';
+}
 V.route = () => {
   if(!OPTIONS[state.sel] || (state.mode==='walk') !== (OPTIONS[state.sel].purpose==='walk')){ lostMode(); return V.compare(); }   // способ выключили — к способам
   const k = state.sel, o = OPTIONS[k], f = forecast(k), v = verdict(k), arr = arriveMode() && !o.noTarget;
@@ -1878,7 +1908,7 @@ V.route = () => {
                     : `<button class="btn w press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">Всё равно выйти сейчас</button>`)
     : `<button class="btn ${arr && v.never ? 'w' : 'p'} press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">${esc(cta)}</button>`;
   return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><div class="m">Маршрут с ориентирами</div></div>
-    ${tplFromRow()}${head}${favWalkRow()}${!o.noTarget && state.dest && !v.closed ? `<div class="row" style="gap:16px;flex-wrap:wrap;margin:2px 0 6px">${!isSaved() ? `<button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button>` : ''}<button class="savebtn" onclick="go('pocket')">${ic('Флаг', 18)} План в карман</button></div>` : ''}${v.closed ? closedAlt(k) : `${tripBlockCard()}<div class="steps">${steps}</div>${pois}`}
+    ${tplFromRow()}${head}${seasonHint(o)}${favWalkRow()}${!o.noTarget && state.dest && !v.closed ? `<div class="row" style="gap:16px;flex-wrap:wrap;margin:2px 0 6px">${!isSaved() ? `<button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button>` : ''}<button class="savebtn" onclick="go('pocket')">${ic('Флаг', 18)} План в карман</button></div>` : ''}${v.closed ? closedAlt(k) : `${tripBlockCard()}<div class="steps">${steps}</div>${pois}`}
     ${v.closed ? '' : `<div class="gobar">${goBtn}</div>`}`;   /* карточка «не у начала / нет геопозиции» — над шагами, чтобы её было видно */
 };
 /* ----- «План в карман»: маршрут текстом, чтобы идти с погашенным экраном ----- */

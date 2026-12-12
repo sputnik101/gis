@@ -1,6 +1,6 @@
 /* Service worker «Дойдуки»: оболочка приложения офлайн, карта — по мере просмотра.
    Версию менять вместе с APP_VERSION: старые кеши удаляются при активации. */
-const V = '0.8.25';
+const V = '0.8.26';
 const SHELL = 'gis-shell-' + V;
 const RUNTIME = 'gis-runtime-' + V;
 const INDEX = new URL('index.html', self.registration.scope).href;
