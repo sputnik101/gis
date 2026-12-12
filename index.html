@@ -286,7 +286,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.21', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.22', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1382,10 +1382,10 @@ function liveOptions(k){
     legs.push(wl(w2m, { coords: M.w2.coords, turns: M.w2.turns || [], len: M.w2.m, label:'Пешком до места', walkNote: (M.w2.profile && M.w2.profile.note) || '', lm: (R.entrance && R.entrance.note) || (pl ? String(pl.pin || '') : ''), tip:'Ты на месте' }));
     const tr = M.segs.filter(s => s.transfer).length;
     o.live = Object.assign({ name:'Метро', ico:'Метро', bg:'#E3EBFD', fg:'#2E6FE6', price:'', purpose:'go', order:1,
-      detail: (tr ? 'пересадок: ' + tr : 'без пересадок') + approx, legs }, LIVE_COMMON); }
+      detail: (tr ? 'пересадок: ' + tr : 'без пересадок') + approx, entrance: R.entrance || null, legs }, LIVE_COMMON); }
   if(R.walk){ const wm = R.walk.m + ((R.walk.profile && R.walk.profile.penM) || 0), t = wm / WALK_MPM;
     o.livewalk = Object.assign({ name:'Пешком', ico:'Пешком', bg:'#EEF8D2', fg:'#4F690B', price:'', purpose:'go', order:2, cta:'Пошли', stopLabel:'Закончить путь', endToast:'Путь закончен',
-      detail: kmText(R.walk.m) + (t >= 180 ? ' · больше трёх часов' : '') + (R.walk.exact ? '' : ' · время примерное'), legs:[wl(wm, { coords: R.walk.coords, turns: R.walk.turns || [], len: R.walk.m, label:'Пешком до места', walkNote: (R.walk.profile && R.walk.profile.note) || '', lm: R.walk.exact ? '' : 'Путь по улицам не загрузился — время примерное', tip:'Ты на месте' })] },
+      detail: kmText(R.walk.m) + (t >= 180 ? ' · больше трёх часов' : '') + (R.walk.exact ? '' : ' · время примерное'), entrance: R.entrance || null, legs:[wl(wm, { coords: R.walk.coords, turns: R.walk.turns || [], len: R.walk.m, label:'Пешком до места', walkNote: (R.walk.profile && R.walk.profile.note) || '', lm: R.walk.exact ? '' : 'Путь по улицам не загрузился — время примерное', tip:'Ты на месте' })] },
       LIVE_COMMON, { delayWhy:'если задержишься', tail:[0.01, 1, 4] }); }
   return o; }
 registerModule({ id:'live', group:'mode', live:true, icon:'Пин', name:'Маршруты по Москве', desc:'Метро и пешком до любого места — по карте OpenStreetMap', where:'Способы для мест из поиска', on:true,
@@ -1847,7 +1847,7 @@ function pocketPlan(){
   const start = arr ? (v.plan === 'until' ? v.L : NOW) : dep();
   return { k, o, f, v, arr, start, end: start + f.mid, latest: start + f.p95,
     dest: state.dest ? PLACES[state.dest].name : o.name, from: originName(),
-    steps: o.legs.map((l, i) => ({ label: l.label, mins: legMin(k, i), lm: l.lm || '' })),
+    steps: o.legs.map((l, i) => ({ label: l.label, mins: legMin(k, i), note: l.walkNote || '', hint: (l.lm && !/время примерное/.test(l.lm)) ? l.lm : '' })),
     spare: arr ? state.arrive - (start + f.mid) : null };
 }
 function pocketWhen(P){ if(P.arr && P.v.plan === 'until') return 'Выйти до ' + fmtD(P.v.L); return P.start === NOW ? 'Выйти сейчас' : 'Выйти в ' + fmtD(P.start); }
@@ -1855,7 +1855,7 @@ function pocketText(){
   const P = pocketPlan(); if(!P) return '';
   const date = new Date().toLocaleDateString('ru-RU', { day:'numeric', month:'long' });
   const L = ['Своя ГИС · план на ' + date, pocketWhen(P) + ' · ' + P.from + ' → ' + P.dest, P.o.name];
-  P.steps.forEach(s => L.push('— ' + s.label + ' · ' + s.mins + ' мин'));
+  P.steps.forEach(s => { let x = '— ' + s.label + ' · ' + s.mins + ' мин'; const extra = [s.note, s.hint].filter(Boolean).join(', '); if(extra) x += ' — ' + extra; L.push(x); });
   L.push('На месте ~' + fmtD(P.end) + (P.arr ? ', самое позднее ' + fmtD(P.latest) : ''));
   if(P.arr && P.spare >= 0) L.push('Запас ' + dur(P.spare));
   L.push('Ведение работает только с включённым экраном — этот план можно скопировать и идти по нему.');
@@ -1873,7 +1873,7 @@ V.pocket = () => {
      <div class="m" style="margin-top:6px">На месте ~${fmtD(P.end)}${P.arr ? ' · самое позднее ' + fmtD(P.latest) : ''}</div><div style="margin-top:8px">${pill}</div></div>
    <button class="btn p press" onclick="copyPocket()">${ic('Флаг',18)} Скопировать план</button>
    <div style="height:12px"></div>
-   <div class="card" style="cursor:default">${P.steps.map((s,i)=>`<div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start;${i?';margin-top:10px':''}"><span style="flex:1;min-width:0">${esc(s.label)}${s.lm?`<div class="m" style="margin-top:2px">${esc(s.lm)}</div>`:''}</span><b style="white-space:nowrap">${s.mins} мин</b></div>`).join('')}</div>
+   <div class="card" style="cursor:default">${P.steps.map((s,i)=>`<div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start;${i?';margin-top:10px':''}"><span style="flex:1;min-width:0">${esc(s.label)}${s.note?`<div class="m" style="margin-top:2px">${esc(s.note)}</div>`:''}${s.hint?`<div class="m" style="margin-top:2px">${esc(s.hint)}</div>`:''}</span><b style="white-space:nowrap">${s.mins} мин</b></div>`).join('')}</div>
    <div class="hint"><span aria-hidden="true">${ic('Внимание',18)}</span> <span><b>Экран можно погасить.</b> Ведение в фоне не работает — иди по плану; текст можно скопировать.</span></div>
    <button class="btn w press" onclick="back()">Вернуться к маршруту</button>`;
 };
@@ -2394,6 +2394,7 @@ function showRoute(k){
     clearMarkers();
     { const s0 = !DEMO_CLOCK && liveCtx() && routeLegs[0] && routeLegs[0].c[0]; trip.startMark = addMarker(pinEl(startName(),'dark'), s0 || startPt()); }   // живое — начало самого маршрута, не демо-точка
     const pl = PLACES[state.dest]; if(!o.noTarget && pl) addMarker(pinEl(pl.pin || pl.name,'m3'), pl.at);
+    if(o.entrance && pl && dist(o.entrance.at, pl.at) > 2) addMarker(pinEl('Вход','poi-pin'), o.entrance.at);   // маршрут кончается у входа — показываем его отдельно
     routeLegs.filter(x=>x.l.model==='transfer').forEach(x=>addMarker(pinEl('Пересадка · ' + x.l.station,'poi-pin'), x.l.at));
     routeLegs.filter(x=>x.l.stops).forEach(x=>x.l.stops.slice(1,-1).forEach(q=>{ const d=document.createElement('div'); d.className='st-dot'; addMarker(d, q.at, 'center'); }));
     visiblePois(k).forEach(p=>addMarker(pinEl(p.n,'poi-pin'), p.at));

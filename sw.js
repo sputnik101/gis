@@ -1,6 +1,6 @@
 /* Service worker «Своей ГИС»: оболочка приложения офлайн, карта — по мере просмотра.
    Версию менять вместе с APP_VERSION: старые кеши удаляются при активации. */
-const V = '0.8.21';
+const V = '0.8.22';
 const SHELL = 'gis-shell-' + V;
 const RUNTIME = 'gis-runtime-' + V;
 const INDEX = new URL('index.html', self.registration.scope).href;
