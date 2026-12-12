@@ -1,4 +1,4 @@
-// Автопроверки прототипа «Своя ГИС». Запуск: node tests/run.js [путь к index.html]
+// Автопроверки прототипа «Дойдука». Запуск: node tests/run.js [путь к index.html]
 // Нужны playwright и Chrome (CHROME=/путь/к/chrome). Сеть не нужна: карта не загрузится — проверяется логика.
 const { chromium } = require('playwright');
 const path = require('path');
@@ -1011,7 +1011,7 @@ test('«Сообщить о проблеме»: в выжимке версия, 
   return p.evaluate(async () => { const wait = async f => { for(let i = 0; i < 80 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
     go('find'); state.q = 'Милашенкова 4А'; await doFind(); pickFound(0); const k = state.dest; await wait(() => liveRoute(k) && goKeys().length); pick(goKeys()[0]);
     const txt = reportText(); go('modules'); const mods = document.body.innerText;
-    return (txt.includes('Своя ГИС ' + APP_VERSION) && /Экран: route/.test(txt) && /Куда: улица Милашенкова/.test(txt) && /Способ: /.test(txt) && /примерно 37\.638, 55\.765/.test(txt) && !/37\.6384/.test(txt) && /Что случилось:/.test(txt) && /Сообщить о проблеме/.test(mods))
+    return (txt.includes('Дойдука ' + APP_VERSION) && /Экран: route/.test(txt) && /Куда: улица Милашенкова/.test(txt) && /Способ: /.test(txt) && /примерно 37\.638, 55\.765/.test(txt) && !/37\.6384/.test(txt) && /Что случилось:/.test(txt) && /Сообщить о проблеме/.test(mods))
       || txt; }); });
 
 test('подходишь к дому с другой стороны: перестройка ведёт к самому месту, «Ты на месте» — в 30 м с любой стороны', async p => {

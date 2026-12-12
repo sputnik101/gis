@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Своя ГИС · проверка связи</title>
+<title>Дойдука · проверка связи</title>
 <style>
 :root{--violet:#6C6CF0;--violet-btn:#5555DD;--lime:#D7F26B;--ink:#1A1640;--ink2:#4A4670;--muted:#6B6787;--bg:#F3F2EE;--line:#E1DED6;--ok:#1A6B40;--okbg:#E3F5EA;--bad:#B3261E;--badbg:#FCE8E6}
 *{box-sizing:border-box}
@@ -101,7 +101,7 @@ function summary(){
 
 function report(){
   const c = navigator.connection || {};
-  return ['Своя ГИС ' + VER + ' · проверка связи · ' + new Date().toLocaleString('ru-RU'),
+  return ['Дойдука ' + VER + ' · проверка связи · ' + new Date().toLocaleString('ru-RU'),
     'Сеть: ' + (c.type || '—') + ' / ' + (c.effectiveType || '—') + (navigator.onLine ? '' : ' · браузер считает, что офлайн'),
     'Браузер: ' + navigator.userAgent, '',
     ...CHECKS.map((ch, i) => { const r = results[i]; return (r && r.ok ? '✓ ' : ch[4] ? '✕ ' : '– ') + ch[0] + (ch[4] ? '' : ' (не обязательно)') + ' — ' + (r ? (r.ok ? r.ms + ' мс' + (r.blind ? ' (вслепую)' : '') : r.why) : '—'); })].join('\n');

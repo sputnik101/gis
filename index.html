@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Своя ГИС · живой прототип · Москва</title>
+<title>Дойдука · пешеходный навигатор · Москва</title>
 <meta name="theme-color" content="#6C6CF0">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Своя ГИС">
+<meta name="apple-mobile-web-app-title" content="Дойдука">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <!-- Библиотека карты: сначала своя копия из vendor/ (в России unpkg.com бывает недоступен), не нашлась — с unpkg -->
@@ -286,7 +286,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.23', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.24', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
@@ -1854,7 +1854,7 @@ function pocketWhen(P){ if(P.arr && P.v.plan === 'until') return 'Выйти д�
 function pocketText(){
   const P = pocketPlan(); if(!P) return '';
   const date = new Date().toLocaleDateString('ru-RU', { day:'numeric', month:'long' });
-  const L = ['Своя ГИС · план на ' + date, pocketWhen(P) + ' · ' + P.from + ' → ' + P.dest, P.o.name];
+  const L = ['Дойдука · план на ' + date, pocketWhen(P) + ' · ' + P.from + ' → ' + P.dest, P.o.name];
   P.steps.forEach(s => { let x = '— ' + s.label + ' · ' + s.mins + ' мин'; const extra = [s.note, s.hint].filter(Boolean).join(', '); if(extra) x += ' — ' + extra; L.push(x); });
   L.push('На месте ~' + fmtD(P.end) + (P.arr ? ', самое позднее ' + fmtD(P.latest) : ''));
   if(P.arr && P.spare >= 0) L.push('Запас ' + dur(P.spare));
@@ -2823,7 +2823,7 @@ function weekText(now = Date.now()){ const wk = TRIPS.filter(t => now - t.at <= 
   const diffs = wk.map(t => t.fact - t.plan), worst = wk.reduce((a, t) => !a || t.fact - t.plan > a.fact - a.plan ? t : a, null);
   const kinds = {}; for(const t of wk) for(const l of t.legs || []){ if(l.fact == null || !(l.plan > 0) || (l.type === 'walk' && l.gps === false)) continue;
     const key = l.type === 'walk' ? 'walk' : l.model || l.type; if(!LEG_KIND[key]) continue; const k = kinds[key] || (kinds[key] = { n:0, plan:0, fact:0 }); k.n++; k.plan += l.plan; k.fact += l.fact; }
-  const lines = ['Своя ГИС ' + APP_VERSION + ' · итоги недели ' + d(now - 6 * 864e5) + '–' + d(now),
+  const lines = ['Дойдука ' + APP_VERSION + ' · итоги недели ' + d(now - 6 * 864e5) + '–' + d(now),
     'Маршрутов с ведением: ' + wk.length,
     P.length ? 'Уложились в «самое позднее»: ' + P.filter(t => t.in95).length + ' из ' + P.length : '«Самое позднее» в записях нет (маршруты до 0.8.11)',
     G.length ? 'Успел к цели «Прибыть к»: ' + G.filter(t => t.onGoal).length + ' из ' + G.length + (lateLeft.length ? ' · вышел позже «выйди до»: ' + lateLeft.length + ' раз' : '') : '',
@@ -2882,7 +2882,7 @@ window.addEventListener('error', e => { ERRS.push(String(e.message || e.error ||
 window.addEventListener('unhandledrejection', e => { ERRS.push(String((e.reason && (e.reason.message || e.reason)) || '').slice(0, 140)); if(ERRS.length > 3) ERRS.shift(); });
 function reportText(){ const d = new Date(), pl = state.dest && PLACES[state.dest], o = OPTIONS[state.sel] || (trip.on && trip.o), r3 = a => a ? a.map(x => x.toFixed(3)).join(', ') : '—';
   const L = [];
-  L.push('Своя ГИС ' + APP_VERSION + ' · ' + d.toLocaleString('ru-RU'));
+  L.push('Дойдука ' + APP_VERSION + ' · ' + d.toLocaleString('ru-RU'));
   L.push('Экран: ' + (trip.on ? 'ведение' : state.view) + ' · режим: ' + (DEMO_CLOCK ? 'демо' : 'обычный'));
   if(pl) L.push('Куда: ' + pl.name.replace(/\u00a0/g, ' '));
   if(pl || liveWalk()) L.push('Откуда: ' + (state.from ? (state.from.home ? 'дом' : state.from.name) : 'где я сейчас'));
