@@ -286,8 +286,9 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.26', APP_DATE = '12.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.27', APP_DATE = '14.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
+const ROUTER_IZM = /[?&]router=izmailovo\b/.test(location.search);   // эксперимент: свой пеший роутер в трёх Измайлово
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
 const MSK = (() => { try{ return new Intl.DateTimeFormat('en-GB', { timeZone:'Europe/Moscow', hour12:false, weekday:'short', hour:'2-digit', minute:'2-digit', second:'2-digit' }); }catch(e){ return null; } })();
 const mskParts = () => { const o = {}; if(MSK) for(const x of MSK.formatToParts(new Date())) o[x.type] = x.value; return o; };
@@ -925,7 +926,59 @@ async function walkTable(from, pts){   // метры пешком от from до
   try{ const j = await osrm('table/v1/foot/' + [from].concat(pts).map(ll).join(';') + '?sources=0&annotations=distance');
     return { m: j.distances[0].slice(1).map((d, i) => d == null ? dist(from, pts[i]) * 1.3 : d), exact:true }; }
   catch(e){ return { m: pts.map(p => dist(from, p) * 1.3), exact:false }; } }
+/* ----- Экспериментальный пеший роутер: три Измайлово, свой граф и A* -----
+   Включается только флагом ?router=izmailovo. Вне прямоугольника и при любой
+   ошибке — тихий возврат к OSRM; интерфейс и прогноз не меняются. */
+let WALK_GRAPH = null, WALK_GRAPH_P = null;
+const IZ_BBOX = [37.73, 55.77, 37.85, 55.83];
+const inIzmailovo = p => p && p[0] >= IZ_BBOX[0] && p[0] <= IZ_BBOX[2] && p[1] >= IZ_BBOX[1] && p[1] <= IZ_BBOX[3];
+function walkGraphLoad(){
+  if(WALK_GRAPH_P) return WALK_GRAPH_P;
+  WALK_GRAPH_P = fetch('data/izmailovo-walk.json').then(r => r.ok ? r.json() : null).then(doc => {
+    if(!doc || !Array.isArray(doc.nodes) || !Array.isArray(doc.edges)) return null;
+    const adj = Array.from({length: doc.nodes.length}, () => []);
+    for(const e of doc.edges){ const [u, v, len, lit, flags, svc] = e; if(adj[u] && adj[v]){ adj[u].push([v, len, lit, flags, svc]); adj[v].push([u, len, lit, flags, svc]); } }
+    WALK_GRAPH = { nodes: doc.nodes, adj };
+    return WALK_GRAPH;
+  }).catch(() => null);
+  return WALK_GRAPH_P;
+}
+function walkGraphSnap(g, p){ let best = -1, bd = Infinity;
+  for(let i = 0; i < g.nodes.length; i++){ const q = g.nodes[i], dx = (q[0] - p[0]) * Math.cos(p[1] * Math.PI / 180) * 111320, dy = (q[1] - p[1]) * 111320, d = dx*dx + dy*dy; if(d < bd){ bd = d; best = i; } }
+  return best; }
+function walkGraphCost(g, v, len, lit, flags, svc){
+  const steps = flags & 1, unpaved = flags & 2;
+  let w = len / (steps ? 40 : (unpaved ? 70 : 80));
+  if(lit === 2) w += len / 100 * 0.25;
+  if(steps) w += 0.6;
+  if(unpaved) w += len / 100 * 0.15;
+  if(svc === 1) w += len / 100 * 0.15;
+  if(svc === 2) w += len / 100 * 0.6;
+  const c = g.nodes[v][2];
+  if(c === 0) w += 0.05; else if(c === 1 || c === 4) w += 0.25; else if(c === 2) w += 0.8; else if(c === 3) w += 1.2;
+  return w;
+}
+function walkGraphAstar(g, start, goal){
+  const n = g.nodes.length, dist = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), heap = [];
+  const push = x => { heap.push(x); let i = heap.length - 1; while(i){ const p = (i - 1) >> 1; if(heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if(heap.length){ heap[0] = last; let i = 0; for(;;){ let l = i*2+1, r = l+1, m = i; if(l < heap.length && heap[l][0] < heap[m][0]) m = l; if(r < heap.length && heap[r][0] < heap[m][0]) m = r; if(m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  const h = i => { const a = g.nodes[i], b = g.nodes[goal], dx = (a[0]-b[0]) * Math.cos(a[1]*Math.PI/180) * 111320, dy = (a[1]-b[1]) * 111320; return Math.hypot(dx, dy) / 80; };
+  dist[start] = 0; push([h(start), 0, start]);
+  while(heap.length){ const [, cost, u] = pop(); if(u === goal) break; if(cost > dist[u]) continue;
+    for(const [v, len, lit, flags, svc] of g.adj[u]){ const nc = cost + walkGraphCost(g, v, len, lit, flags, svc); if(nc < dist[v]){ dist[v] = nc; prev[v] = u; push([nc + h(v), nc, v]); } } }
+  if(prev[goal] < 0) return null;
+  const path = []; for(let u = goal; u >= 0; u = prev[u]) path.push(u); return path.reverse();
+}
+async function walkGraphPath(a, b){
+  if(!ROUTER_IZM || !inIzmailovo(a) || !inIzmailovo(b)) return null;
+  const g = await walkGraphLoad(); if(!g) return null;
+  const s = walkGraphSnap(g, a), t = walkGraphSnap(g, b); if(s < 0 || t < 0) return null;
+  const path = walkGraphAstar(g, s, t); if(!path || path.length < 2) return null;
+  let m = 0; for(let i = 1; i < path.length; i++){ const e = g.adj[path[i-1]].find(x => x[0] === path[i]); if(e) m += e[1]; }
+  return { m, coords: path.map(i => [g.nodes[i][0], g.nodes[i][1]]), exact: true, turns: [] };
+}
 async function walkPath(a, b){
+  if(ROUTER_IZM){ try{ const g = await walkGraphPath(a, b); if(g) return g; }catch(e){} }
   try{ const j = await osrm('route/v1/foot/' + ll(a) + ';' + ll(b) + '?overview=full&geometries=geojson&steps=true'); const r = j.routes[0];
     return { m: r.distance, coords: r.geometry.coordinates.map(c => [+c[0].toFixed(5), +c[1].toFixed(5)]), exact:true, turns: osrmTurns(r) }; }
   catch(e){ return { m: dist(a, b) * 1.3, coords:[a, b], exact:false, turns:[] }; } }
