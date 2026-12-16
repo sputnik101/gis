@@ -75,6 +75,8 @@ button{font-family:inherit}
 .tripbar .when{border:0;background:#EDEDFD;color:var(--violet-d);font-weight:600}
 .tripbar .when.on{background:var(--violet-btn);color:#fff}
 .savebtn{border:0;background:none;color:var(--violet-d);font:inherit;font-size:14px;font-weight:600;cursor:pointer;min-height:44px;padding:0}
+.route-links{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:0 0 4px}
+.route-links .savebtn{display:inline-flex;align-items:center;gap:6px;min-height:24px;font-size:12px;font-weight:500;color:var(--muted)}
 .gobar{position:sticky;bottom:0;padding:16px 0 16px;margin-top:4px;background:linear-gradient(rgba(243,242,238,0),var(--bg) 24%);z-index:2}   /* «Поехали» всегда видна */
 .sheet.nomask .body{-webkit-mask-image:none;mask-image:none;padding-bottom:0}
 /* содержимое уехало под край шторки — сверху мягкое затухание, а не обрез */
@@ -90,7 +92,7 @@ button{font-family:inherit}
 .press{transition:transform .18s ease,box-shadow .18s ease,background .18s}
 .press:active{transform:scale(.96);box-shadow:0 1px 3px rgba(20,17,58,.18)!important}
 /* шторка */
-.sheet{position:absolute;left:0;right:0;bottom:0;height:56%;overflow:hidden;background:var(--bg);border-radius:26px 26px 0 0;box-shadow:var(--s3);z-index:25;display:flex;flex-direction:column;touch-action:none;user-select:none;-webkit-user-select:none}
+.sheet{position:absolute;left:0;right:0;bottom:0;height:56%;overflow:hidden;background:var(--bg);border-radius:24px 24px 0 0;box-shadow:var(--s3);z-index:25;display:flex;flex-direction:column;touch-action:none;user-select:none;-webkit-user-select:none}
 .sheet.anim{transition:height .5s cubic-bezier(.32,.72,0,1)}
 .grab{border:0;background:none;padding:12px 0 8px;display:flex;justify-content:center;cursor:grab;width:100%}
 .grab i{width:44px;height:5px;border-radius:3px;background:#8F8BA6}
@@ -163,12 +165,13 @@ svg.i{display:block;flex:none}
 .back-btn{border:0;background:#fff;font-size:20px;color:var(--ink);cursor:pointer;width:44px;height:44px;border-radius:14px;box-shadow:var(--s1);flex:none;display:grid;place-items:center;margin-right:4px}
 .steps{position:relative;margin:8px 0 16px}
 .st{display:flex;gap:12px;padding:8px 0;position:relative}
-.st .dot{width:30px;height:30px;border-radius:15px;display:grid;place-items:center;font-size:14px;flex:none;z-index:1;background:#fff;box-shadow:var(--s1)}
-.st:not(:last-child)::after{content:"";position:absolute;left:14px;top:38px;bottom:-8px;width:2px;background:#DAD8E8}
+.st .dot{width:36px;height:36px;border-radius:15px;display:grid;place-items:center;font-size:14px;flex:none;z-index:1;background:#fff;box-shadow:var(--s1)}
+.st:not(:last-child)::after{content:"";position:absolute;left:17px;top:44px;bottom:-8px;width:2px;background:#DAD8E8}
 .st.metro:not(:last-child)::after{background:var(--metro3)}
 .st .tx{flex:1}
-.st .tx b{font-weight:600;font-size:15px}
-.lm{display:inline-flex;align-items:center;gap:8px;margin-top:8px;background:#FFFFFF;border:1px solid #E4E2F0;color:#4A4670;border-radius:10px;padding:4px 8px;font-size:12.5px}
+.st .tx b{font-weight:600;font-size:14px}
+.lm{display:flex;align-items:flex-start;gap:8px;margin-top:8px;background:#FFFFFF;border:1px solid #E4E2F0;color:#4A4670;border-radius:14px;padding:10px 12px;font-size:13px;box-shadow:var(--s1)}
+.lm svg.i{margin-top:1px;flex:none}
 .lm.w{background:#FFB27A;border-color:#FFB27A;color:var(--ink)}   /* предупреждение: тот же оранжевый, что у «есть риск» */
 .pois{display:flex;gap:12px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}
 .poi:only-child{flex:0 0 170px}   /* две точки — делят ширину ровно; больше — прокрутка */
@@ -286,7 +289,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.27', APP_DATE = '14.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.28', APP_DATE = '16.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 const ROUTER_IZM = /[?&]router=izmailovo\b/.test(location.search);   // эксперимент: свой пеший роутер в трёх Измайлово
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
@@ -569,7 +572,7 @@ registerModule((() => {
       legs:[ {type:'walk', geom:'walkToMetro', lo:9, hi:13, label:'Пешком до м. Первомайская', lm:'Вход №3 — на южной стороне улицы, ближе к дому', tip:'Вход №3'},
            {type:'wait', kind:'Подожди', model:'board', station:'Первомайская', at:ENTRY3, lo:1, hi:4, label:'Вход, платформа и поезд', lm:''},
            Object.assign({type:'metro', model:'ride', lo:12, hi:15, label:'Метро до Бауманской · ' + stops(5), lm:'В сторону центра. Перед выходом — вибрация'}, ride(LINE)),
-           {type:'wait', kind:'Подъём', model:'exit', station:'Бауманская', at:DEST, lo:2, hi:3, label:'Подъём в город', lm:'', tip:'Ты на месте'} ] }, common),
+           {type:'wait', kind:'Подъём', model:'exit', station:'Бауманская', at:DEST, lo:2, hi:3, label:'Выход в город', lm:'', tip:'Ты на месте'} ] }, common),
     // «Погулять рядом»: метро + прогулка — нужен и модуль «Пешком»
     stroll: Object.assign({ name:'Метро + прогулка у Яузы', ico:'Лист', bg:'#EEF8D2', fg:'#4F690B', price:'≈ 70 ₽', purpose:'walk', order:2, requires:['walk'], cta:'Начать прогулку', stopLabel:'Закончить прогулку', endToast:'Прогулка закончена',
       detail:'метро + 2,5 км пешком',
@@ -578,7 +581,7 @@ registerModule((() => {
       legs:[ {type:'walk', geom:'walkToMetro', lo:9, hi:13, label:'Пешком до м. Первомайская', lm:'Вход №3 — на южной стороне улицы', tip:'Вход №3'},
            {type:'wait', kind:'Подожди', model:'board', station:'Первомайская', at:ENTRY3, lo:1, hi:4, label:'Вход, платформа и поезд', lm:''},
            Object.assign({type:'metro', model:'ride', lo:9, hi:11, label:'Метро до Электрозаводской · ' + stops(4), lm:'Выходи на Электрозаводской — дальше пешком'}, ride(LINE.slice(0,5))),
-           {type:'wait', kind:'Подъём', model:'exit', station:'Электрозаводская', at:[37.70386,55.78161], lo:2, hi:3, label:'Подъём в город', lm:''},
+           {type:'wait', kind:'Подъём', model:'exit', station:'Электрозаводская', at:[37.70386,55.78161], lo:2, hi:3, label:'Выход в город', lm:''},
            {type:'walk', geom:'strollWalk', lo:29, hi:36, label:'Прогулка до Бауманской', lm:'Вдоль Яузы, мимо Елоховского собора', tip:'Ты на месте'} ] }, common, { delayWhy:'если задержишься' }) };
   return { id:'metro', group:'mode', line: LINE, icon:'Метро', name:'Метро', desc:'Сколько ждать поезд и спускаться к платформе', where:'Видно в способах, на маршруте и в пути', on:true,
     options,
@@ -1488,7 +1491,7 @@ function liveOptions(k){
       legs.push({ type:'metro', model:'ride', live:true, base: s.t, colour: ln[0], stations: st.map(x => x.n), stops: st.map(x => ({ n:x.n, at:x.at })), coords: st.map(x => x.at), lo:1, hi:2,
         label:'Метро до ' + last.n + ' · ' + stops(st.length - 1), lm: ln[1] }); });
     const last = MET.s[rideSegs[rideSegs.length - 1].st.slice(-1)[0]];
-    legs.push({ type:'wait', kind:'Подъём', model:'exit', station: last.n, at: last.at, lo:1, hi:3, label:'Подъём в город', lm:'' });
+    legs.push({ type:'wait', kind:'Подъём', model:'exit', station: last.n, at: last.at, lo:1, hi:3, label:'Выход в город', lm:'' });
     const w2m = M.w2.m + ((M.w2.profile && M.w2.profile.penM) || 0);
     legs.push(wl(w2m, { coords: M.w2.coords, turns: M.w2.turns || [], len: M.w2.m, label:'Пешком до места', walkNote: [M.w2.profile && M.w2.profile.note, M.w2.pathNote].filter(Boolean).join(' · '), lm: (R.entrance && R.entrance.note) || (pl ? String(pl.pin || '') : ''), tip:'Ты на месте' }));
     const tr = M.segs.filter(s => s.transfer).length;
@@ -1934,24 +1937,43 @@ V.route = () => {
   const k = state.sel, o = OPTIONS[k], f = forecast(k), v = verdict(k), arr = arriveMode() && !o.noTarget;
   const start = arr ? (v.plan==='until' ? v.L : NOW) : dep();
   let t = start;
-  const icon = l => ic(l.type==='walk' ? 'Пешком' : l.type==='metro' ? 'Метро' : l.type==='wait' ? (l.model==='exit' ? 'Эскалатор' : 'Песочные часы') : ICON[o.legIco] ? o.legIco : 'Машина', 16);
-  const steps = o.legs.map((l,i) => { const mid = legMin(k,i); const s = `<div class="st ${l.type==='metro'?'metro':''}"><div class="dot" aria-hidden="true" style="${l.type==='metro'?'background:var(--metro3);color:#fff':''}">${icon(l)}</div>
-     <div class="tx"><b>${esc(l.label)}</b><div class="m">${fmt(t)} · ~${mid} мин${l.lo!==l.hi?' (обычно ' + stepRange(l, mid) + ')':''}</div> ${collect('stepHints', legView(k, l), t).map(h => `<div class="lm${h.warn?' w':''}"><span aria-hidden="true">${icn(h.icon, 16)}</span> ${esc(h.text)}</div>`).join('')}${l.lm?`<div class="lm${l.warn?' w':''}"><span aria-hidden="true">${ic(l.warn?'Внимание':'Пин', 16)}</span> ${esc(l.lm)}</div>`:''}${l.walkNote?`<div class="lm"><span aria-hidden="true">${ic('Пешком', 16)}</span> ${esc(l.walkNote)}</div>`:''}</div></div>`; t += mid; return s; }).join('');
+  const icon = l => ic(l.type==='walk' ? 'Пешком' : l.type==='metro' ? 'Метро' : l.type==='wait' ? (l.model==='exit' ? 'Эскалатор' : 'Песочные часы') : ICON[o.legIco] ? o.legIco : 'Машина', 20);
+  const compact = o.legs.some(l => l.type === 'metro');
+  let hidden = 0;
+  const steps = o.legs.map((l, i) => {
+    const mid0 = legMin(k, i);
+    if(compact && l.type === 'wait' && l.model === 'board'){ hidden += mid0; t += mid0; return ''; }
+    const mid = mid0 + hidden; hidden = 0;
+    const midR = Math.round(mid);
+    let label = l.label, sub = '';
+    if(compact){
+      if(l.type === 'metro'){ const parts = l.label.split(' · '); label = parts[0]; sub = parts.slice(1).concat(midR + ' мин').join(' · '); }
+      else if(l.type === 'walk'){ const ent = l.lm && /^Вход/i.test(l.lm) ? l.lm.split('—')[0].trim().toLowerCase() : ''; sub = midR + ' мин' + (ent ? ' · ' + ent : ''); }
+      else if(l.type === 'wait' && l.model === 'exit'){ label = 'Выход в город'; sub = (l.station || 'Выход') + ' · ' + midR + ' мин'; }
+      else sub = midR + ' мин';
+    }
+    const rawHints = collect('stepHints', legView(k, l), t);
+    const hintList = compact ? (l.type === 'walk' ? rawHints.slice(0, 1).map(h => Object.assign({}, h, { text: h.text.split('→')[0].trim(), icon: 'Пин' })) : []) : rawHints;
+    const hints = hintList.map(h => `<div class="lm${h.warn?' w':''}"><span aria-hidden="true">${icn(h.icon, 16)}</span> ${esc(h.text)}</div>`).join('')
+      + (compact ? '' : (l.lm ? `<div class="lm${l.warn?' w':''}"><span aria-hidden="true">${ic(l.warn?'Внимание':'Пин', 16)}</span> ${esc(l.lm)}</div>` : '') + (l.walkNote ? `<div class="lm"><span aria-hidden="true">${ic('Пешком', 16)}</span> ${esc(l.walkNote)}</div>` : ''));
+    const timeLine = compact ? esc(sub) : `${fmt(t)} · ~${mid} мин${l.lo!==l.hi?' (обычно ' + stepRange(l, mid) + ')':''}`;
+    const s = `<div class="st ${l.type==='metro'?'metro':''}"><div class="dot" aria-hidden="true" style="${l.type==='metro'?'background:var(--metro3);color:#fff':''}">${icon(l)}</div>
+      <div class="tx"><b>${esc(label)}</b><div class="m">${timeLine}</div> ${hints}</div></div>`;
+    t += mid0; return s;
+  }).join('');
   const vp = visiblePois(k);
   const pois = vp.length ? `<div class="m" style="margin:4px 0 4px">По пути</div><div class="pois">${vp.map((p,i)=>`<button class="poi press" onclick="flyPoi(${i})"><div class="e" aria-hidden="true">${icn(p.e, 22)}</div><b>${esc(p.n)}</b><span>${esc(p.d)}${p.extra ? ' · ' + esc(p.extra) : ''}</span></button>`).join('')}</div>` : '';
+  const subName = compact ? 'Пешком и метро' : o.name;
   let head;
   if(v.closed){ const c = o.closedInfo || {}; head = `<h1 tabindex="-1">${esc(c.head || o.name + ' сейчас не работает')}</h1><div class="sub">${esc(c.sub || '')}</div>`; }
-  else if(o.noTarget) head = `<h1 tabindex="-1">${esc(o.name)}</h1><div class="sub">~${f.mid} мин${o.price ? ' · ' + esc(o.price) : ''} · можно сократить в любой момент</div>`;
+  else if(o.noTarget) head = `<h1 tabindex="-1">${esc(o.name)}</h1><div class="sub">~${f.mid} мин · можно сократить в любой момент</div>`;
   else if(!arr){ const d = dep();
-    head = `<h1 tabindex="-1">Выйдешь ${d===NOW?'сейчас':'в '+fmt(d)} — будешь в ${fmtD(d+f.mid)}</h1><div class="sub">${esc(o.name)}${o.price ? ' · ' + esc(o.price) : ''} · самое позднее ${fmt(d+f.p95)}</div><div class="row" style="flex-wrap:wrap;gap:8px"><span class="pill ${v.cls}">${v.word}</span></div>`; }
-  else if(v.plan==='until' && v.spare >= 120) head = `<h1 tabindex="-1">${goVerb(k)} в ${fmtD(v.L)}</h1><div class="sub">В пути ~${dur(f.mid)} — будешь около ${fmt(v.L+f.mid)}, самое позднее ${fmtD(state.arrive)}</div><span class="pill g">${v.word}</span>`;
-  else if(v.plan==='until') head = `<h1 tabindex="-1">${goVerb(k)} до ${fmtD(v.L)}</h1><div class="sub">Ещё ${dur(v.spare)} на сборы. В пути ~${dur(f.mid)} — будешь около ${fmt(v.L+f.mid)}, самое позднее ${fmtD(state.arrive)}</div><span class="pill g">${v.word}</span>`;
-  else if(!v.cls.startsWith('r') ) head = `<h1 tabindex="-1">${goVerb(k)} сейчас</h1><div class="sub">Обычно будешь в ${fmt(NOW+f.mid)}${v.badLate ? ', но ' + delayWhy(k) + ' — опоздаешь на ' + v.badLate + ' мин' : ', самое позднее ' + fmt(NOW+f.p95)}</div><span class="pill ${v.cls}">${v.word}</span>`;   // заголовок — действие, итог — в пилюле
+    head = `<h1 tabindex="-1">Выйдешь ${d===NOW?'сейчас':'в '+fmt(d)} —<br>будешь в ${fmtD(d+f.mid)}</h1><div class="sub">${esc(subName)}</div><div class="row" style="flex-wrap:wrap;gap:8px"><span class="pill ${v.cls}">${v.word}</span></div>`; }
+  else if(v.plan==='until' && v.spare >= 120) head = `<h1 tabindex="-1">${goVerb(k)} в ${fmtD(v.L)}</h1><div class="sub">В пути ~${dur(f.mid)} — будешь около ${fmt(v.L+f.mid)}</div><span class="pill g">${v.word}</span>`;
+  else if(v.plan==='until') head = `<h1 tabindex="-1">${goVerb(k)} до ${fmtD(v.L)}</h1><div class="sub">Ещё ${dur(v.spare)} на сборы. В пути ~${dur(f.mid)} — будешь около ${fmt(v.L+f.mid)}</div><span class="pill g">${v.word}</span>`;
+  else if(!v.cls.startsWith('r') ) head = `<h1 tabindex="-1">${goVerb(k)} сейчас</h1><div class="sub">Обычно будешь в ${fmt(NOW+f.mid)}${v.badLate ? ', но ' + delayWhy(k) + ' — опоздаешь на ' + v.badLate + ' мин' : ''}</div><span class="pill ${v.cls}">${v.word}</span>`;   // заголовок — действие, итог — в пилюле
   else if(!v.never) head = `<h1 tabindex="-1">${goVerb(k)} сейчас</h1><div class="sub">Обычно будешь в ${fmt(NOW+f.mid)}, это ~${dur(v.late)} опоздания. Успеешь, только если повезёт</div><span class="pill r">${v.word}</span>`;
   else head = `<h1 tabindex="-1">К ${fmtD(state.arrive)} не успеть</h1><div class="sub">Выйдешь сейчас — будешь около ${fmt(NOW+f.mid)}, опоздание ~${dur(v.late)}</div><div class="row" style="flex-wrap:wrap;gap:8px"><button class="chip press" onclick="lateMsg('${k}')">Предупредить, что опоздаю</button></div>`;
-  // пилюли модулей («по твоему темпу», «нужен зонт») — в той же строке, что итог
-  if(!v.closed && !v.never){ const cp = collect('cardPills', k).map(t => `<span class="pill">${esc(t)}</span>`).join('');
-    if(cp) head = head.endsWith('</span></div>') ? head.slice(0, -6) + cp + '</div>' : head.replace(/(<span class="pill [^"]*">[^<]*<\/span>)$/, `<div class="row" style="flex-wrap:wrap;gap:8px">$1${cp}</div>`); }
   const cta = arr && v.never ? (o.ctaLate || o.cta || 'Всё равно поехать') : (o.cta || 'Поехали');
   // До выхода больше часа: напоминать пока нечем (позже — через Зарубку), поэтому честно говорим, когда выходить; выйти можно и сейчас
   const far = arr && v.plan==='until' && v.spare >= 60;
@@ -1960,8 +1982,9 @@ V.route = () => {
       + (DEMO_CLOCK ? `<button class="btn p press" id="goBtn" onclick="startTrip(true)">Демо: проиграть маршрут</button>`
                     : `<button class="btn w press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">Всё равно выйти сейчас</button>`)
     : `<button class="btn ${arr && v.never ? 'w' : 'p'} press" id="goBtn" onclick="${o.confirm ? "go('confirm')" : 'startTrip()'}">${esc(cta)}</button>`;
+  const routeLinks = (!o.noTarget && state.dest && !v.closed) ? `<div class="route-links">${!isSaved() ? `<button class="savebtn press" onclick="go('save')">${ic('Звезда', 14)} Сохранить</button>` : ''}<button class="savebtn press" onclick="go('pocket')">${ic('Флаг', 14)} План в карман</button></div>` : '';
   return `<div class="row"><button class="back-btn" aria-label="Назад" onclick="back()">${ic('Назад')}</button><div class="m">Маршрут с ориентирами</div></div>
-    ${tplFromRow()}${head}${seasonHint(o)}${favWalkRow()}${!o.noTarget && state.dest && !v.closed ? `<div class="row" style="gap:16px;flex-wrap:wrap;margin:2px 0 6px">${!isSaved() ? `<button class="savebtn" onclick="go('save')">${ic('Звезда', 18)} Сохранить маршрут</button>` : ''}<button class="savebtn" onclick="go('pocket')">${ic('Флаг', 18)} План в карман</button></div>` : ''}${v.closed ? closedAlt(k) : `${tripBlockCard()}<div class="steps">${steps}</div>${pois}`}
+    ${tplFromRow()}${head}${seasonHint(o)}${routeLinks}${favWalkRow()}${v.closed ? closedAlt(k) : `${tripBlockCard()}<div class="steps">${steps}</div>${pois}`}
     ${v.closed ? '' : `<div class="gobar">${goBtn}</div>`}`;   /* карточка «не у начала / нет геопозиции» — над шагами, чтобы её было видно */
 };
 /* ----- «План в карман»: маршрут текстом, чтобы идти с погашенным экраном ----- */
@@ -2319,7 +2342,8 @@ function snapFor(v){
   if(v==='home') snap(state.templates.length || state.recents.length || TRIPS.length ? 'half' : 'hidden');
   else if(v==='place') fitSheet();
   else if(v==='mappick') fitSheet();
-  else if(v==='route' || v==='done' || v==='compare') snap('half');   // на «Способах» маршрут должен быть виден над списком
+  else if(v==='route') snap('route');                                  // по макету: карта сверху, шторка чуть выше половины
+  else if(v==='done' || v==='compare') snap('half');                   // на «Способах» маршрут должен быть виден над списком
   else snap('full'); }
 let START_SEQ = 0;
 function backStep(){ const from = state.view; state.tripBlock = null; if(trip.starting){ START_SEQ++; trip.on = false; trip.starting = false; } if(from === 'mappick'){ mpClear(); state.mapPick = null; MP_SEQ++; } state.view = state.history.pop() || 'home';
@@ -2425,10 +2449,10 @@ function fitSheet(){
   const h = document.getElementById('grab').offsetHeight + 4 + view.offsetHeight + 24;
   sheet.classList.add('anim'); snapY = Math.min(phone.clientHeight*0.6, h); sheet.style.height = snapY + 'px'; sheet.dataset.snap = 'place';
 }
-function snaps(){ const H = phone.clientHeight; return { full: H*0.82, half: H*0.56, place: 270, peek: 150, hidden: 0 }; }
+function snaps(){ const H = phone.clientHeight; return { full: H*0.82, route: H*0.63, half: H*0.56, place: 270, peek: 150, hidden: 0 }; }
 function snap(name){ sheet.classList.remove('tight'); sheet.classList.add('anim'); snapY = snaps()[name]; sheet.style.height = snapY + 'px'; sheet.dataset.snap = name;
   document.getElementById('grab').setAttribute('aria-expanded', name==='full'); }
-const ORDER = ['peek','half','full'];
+const ORDER = ['peek','half','route','full'];
 document.getElementById('grab').addEventListener('click', e => { if(dragMoved) return; const i = ORDER.indexOf(sheet.dataset.snap); snap(i < 0 ? 'full' : ORDER[(i+1)%3]); });
 let dragMoved = false;
 (function drag(){
