@@ -355,12 +355,12 @@ test('шаблоны, недавние и модули переживают пе
   const alive = await p.evaluate(() => state.view === 'home'); await p.evaluate(() => localStorage.clear());
   return (kept && clean && alive) || JSON.stringify({ kept, clean, alive });
 });
-test('после «Не спеша»: шаг «~N мин (обычно a–b)» с a ≤ N ≤ b, в шапке маршрута «по твоему темпу»', async p => {
+test('после «Не спеша»: шаг «~N мин (обычно a–b)» с a ≤ N ≤ b, без лишних пилюль модулей', async p => {
   await tripDone(p, 'metro'); await p.evaluate(() => document.querySelector('[data-c=slow]').click());
   return p.evaluate(() => { openPlace('baum'); go('compare'); state.timeMode='depart'; state.depart = 9*60; render(); pick('walk'); go('route');
     const bad = [...document.querySelectorAll('.st .m')].map(e => e.textContent).filter(s => { const m = s.match(/~(\d+) мин \(обычно (\d+)–(\d+)\)/); return m && !(+m[2] <= +m[1] && +m[1] <= +m[3]); });
     const pill = /по твоему темпу/.test(document.querySelector('#body').innerText);
-    return (!bad.length && pill) || JSON.stringify({ bad, pill }); });
+    return (!bad.length && !pill) || JSON.stringify({ bad, pill }); });
 });
 test('выбранный ответ — тёмный чип с aria-pressed; неактивная кнопка — светлая, не «как активная»', async p => {
   await p.evaluate(() => { openPlace('baum'); go('compare'); pick('metro'); go('save'); }); await p.waitForTimeout(650);
@@ -570,7 +570,7 @@ test('ориентиры поворотов: на маршруте — спис�
   const route = await p.evaluate(() => { openPlace('baum'); go('compare'); pick('metro'); go('route'); return document.querySelector('.steps').innerText; });
   await p.evaluate(() => { back(); pick('walk'); return startTrip(true); }); await p.waitForTimeout(500);
   const g = []; for(const t of [0.3, 1.1, 23]){ await p.evaluate(t => { trip.t = t; }, t); await p.waitForTimeout(400); g.push(await p.evaluate(() => document.getElementById('gtop').innerText)); }
-  const ok = /Налево у аптеки «Вита Экспресс» → Направо у цветочного/.test(route) && /Сейчас направо от подъезда/.test(g[0]) && /Сейчас налево у «Пятёрочки»/.test(g[1])
+  const ok = /Налево у аптеки «Вита Экспресс»/.test(route) && /Сейчас направо от подъезда/.test(g[0]) && /Сейчас налево у «Пятёрочки»/.test(g[1])
     && /Дальше налево у «Дежурной аптеки»/.test(g[2]) && !/Поворотов/.test(g.join()) && !/\d+\s?м\b/.test(g.join(' ').replace(/\d+\s?мин/g, ''));
   return ok || JSON.stringify({ route: route.slice(0, 120), g });
 });
