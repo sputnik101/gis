@@ -574,6 +574,11 @@ test('ориентиры поворотов: на маршруте — спис�
     && /Дальше налево у «Дежурной аптеки»/.test(g[2]) && !/Поворотов/.test(g.join()) && !/\d+\s?м\b/.test(g.join(' ').replace(/\d+\s?мин/g, ''));
   return ok || JSON.stringify({ route: route.slice(0, 120), g });
 });
+test('«План в карман» содержит повороты и ориентиры, а не только профиль пути', async p => p.evaluate(() => {
+  openPlace('baum'); go('compare'); pick('walk'); go('route'); go('pocket');
+  const t = document.body.innerText;
+  return (t.includes('Пешком до Бауманской') && t.includes('Налево у «Пятёрочки»')) || t.slice(0, 300);
+}));
 
 test('ориентир на карте: подпись появляется на подходе (300 м), рядом — подсвечена, после поездки убрана', async p => {
   await p.evaluate(() => { openPlace('baum'); go('compare'); pick('walk'); return startTrip(true); }); await p.waitForTimeout(400);

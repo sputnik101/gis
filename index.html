@@ -289,7 +289,7 @@ h1{text-wrap:balance}
    Минуты и цены — примерные, для теста. Помеченное «проверить» — уточнить на месте. */
 // Часы: настоящее время; демо-время (8:20) — со ссылкой «?demo» (автопроверки) или после «Демо → время» в «Модулях»
 // Версия приложения — видна внизу «Модулей». Меняется с каждым выпуском (см. docs/changelog.md)
-const APP_VERSION = '0.8.29', APP_DATE = '20.12.2026';   // дату меняем вместе с номером
+const APP_VERSION = '0.8.30', APP_DATE = '25.12.2026';   // дату меняем вместе с номером
 const DEMO_CLOCK = /[?&]demo\b/.test(location.search);
 const ROUTER_IZM = /[?&]router=izmailovo\b/.test(location.search);   // эксперимент: свой пеший роутер в трёх Измайлово
 // время и день — московские: маршруты по Москве, а телефон может жить в другом поясе
@@ -2021,13 +2021,19 @@ V.route = () => {
     ${v.closed ? '' : `<div class="gobar">${goBtn}</div>`}`;   /* карточка «не у начала / нет геопозиции» — над шагами, чтобы её было видно */
 };
 /* ----- «План в карман»: маршрут текстом, чтобы идти с погашенным экраном ----- */
+function planTurns(k, l){
+  if(Array.isArray(l.turns) && l.turns.length) return l.turns;
+  const w = MODULES.find(m => m.id === 'walk'), r = w && w.turns && l.geom && w.turns[l.geom];
+  return r && Array.isArray(r.list) ? r.list : [];
+}
+function planTurnText(t){ const d = t[1] || '', s = t[2] || ''; return (d ? d[0].toUpperCase() + d.slice(1) : '') + (s ? ' ' + s : ''); }
 function pocketPlan(){
   if(!OPTIONS[state.sel]) return null;
   const k = state.sel, o = OPTIONS[k], f = forecast(k), v = verdict(k), arr = arriveMode() && !o.noTarget;
   const start = arr ? (v.plan === 'until' ? v.L : NOW) : dep();
   return { k, o, f, v, arr, start, end: start + f.mid, latest: start + f.p95,
     dest: state.dest ? PLACES[state.dest].name : o.name, from: originName(),
-    steps: o.legs.map((l, i) => ({ label: l.label, mins: legMin(k, i), note: l.walkNote || '', hint: (l.lm && !/время примерное/.test(l.lm)) ? l.lm : '' })),
+    steps: o.legs.map((l, i) => ({ label: l.label, mins: legMin(k, i), turns: planTurns(k, l).map(planTurnText), note: l.walkNote || '', hint: (l.lm && !/время примерное/.test(l.lm)) ? l.lm : '' })),
     spare: arr ? state.arrive - (start + f.mid) : null };
 }
 function pocketWhen(P){ if(P.arr && P.v.plan === 'until') return 'Выйти до ' + fmtD(P.v.L); return P.start === NOW ? 'Выйти сейчас' : 'Выйти в ' + fmtD(P.start); }
@@ -2035,7 +2041,12 @@ function pocketText(){
   const P = pocketPlan(); if(!P) return '';
   const date = new Date().toLocaleDateString('ru-RU', { day:'numeric', month:'long' });
   const L = ['Дойдука · план на ' + date, pocketWhen(P) + ' · ' + P.from + ' → ' + P.dest, P.o.name];
-  P.steps.forEach(s => { let x = '— ' + s.label + ' · ' + s.mins + ' мин'; const extra = [s.note, s.hint].filter(Boolean).join(', '); if(extra) x += ' — ' + extra; L.push(x); });
+  P.steps.forEach(s => {
+    L.push('— ' + s.label + ' · ' + s.mins + ' мин');
+    s.turns.forEach(t => L.push('   • ' + t));
+    if(s.hint) L.push('   ' + s.hint);
+    if(s.note) L.push('   Профиль пути: ' + s.note);
+  });
   L.push('На месте ~' + fmtD(P.end) + (P.arr ? ', самое позднее ' + fmtD(P.latest) : ''));
   if(P.arr && P.spare >= 0) L.push('Запас ' + dur(P.spare));
   L.push('Ведение работает только с включённым экраном — этот план можно скопировать и идти по нему.');
@@ -2053,7 +2064,7 @@ V.pocket = () => {
      <div class="m" style="margin-top:6px">На месте ~${fmtD(P.end)}${P.arr ? ' · самое позднее ' + fmtD(P.latest) : ''}</div><div style="margin-top:8px">${pill}</div></div>
    <button class="btn p press" onclick="copyPocket()">${ic('Флаг',18)} Скопировать план</button>
    <div style="height:12px"></div>
-   <div class="card" style="cursor:default">${P.steps.map((s,i)=>`<div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start;${i?';margin-top:10px':''}"><span style="flex:1;min-width:0">${esc(s.label)}${s.note?`<div class="m" style="margin-top:2px">${esc(s.note)}</div>`:''}${s.hint?`<div class="m" style="margin-top:2px">${esc(s.hint)}</div>`:''}</span><b style="white-space:nowrap">${s.mins} мин</b></div>`).join('')}</div>
+   <div class="card" style="cursor:default">${P.steps.map((s,i)=>`<div class="row" style="justify-content:space-between;gap:12px;align-items:flex-start;${i?';margin-top:10px':''}"><span style="flex:1;min-width:0">${esc(s.label)}${s.turns.length?`<div style="margin-top:4px">${s.turns.map(t=>`<div class="m">• ${esc(t)}</div>`).join('')}</div>`:''}${s.hint?`<div class="m" style="margin-top:4px">${esc(s.hint)}</div>`:''}${s.note?`<div class="m" style="margin-top:4px">Профиль пути: ${esc(s.note)}</div>`:''}</span><b style="white-space:nowrap">${s.mins} мин</b></div>`).join('')}</div>
    <div class="hint"><span aria-hidden="true">${ic('Внимание',18)}</span> <span><b>Экран можно погасить.</b> Ведение в фоне не работает — иди по плану; текст можно скопировать.</span></div>
    <button class="btn w press" onclick="back()">Вернуться к маршруту</button>`;
 };
